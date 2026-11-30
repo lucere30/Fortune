@@ -1,0 +1,31 @@
+base: base.yaml
+data:
+  synthetic: {cointegrated_pairs: 20}
+universe:
+  min_history: 0
+strategy:
+  name: pairs
+  params:
+    pairs: null              # null = rolling correlation-based selection; or [[Y, X], ...]
+    formation_window: 252
+    reselect_every: 63
+    max_pairs: 10
+    min_corr: 0.6
+    hedge_window: 60
+    z_window: 40
+    entry_z: 2.0
+    exit_z: 0.5
+    stop_z: 4.0
+portfolio:
+  scheme: passthrough
+  gross_leverage: 2.0
+execution:
+  allow_short: true
+optimize:
+  method: random
+  n_trials: 120
+  space:
+    strategy.params.entry_z: {type: float, low: 1.5, high: 3.0, step: 0.25}
+    strategy.params.exit_z: {type: float, low: 0.0, high: 1.0, step: 0.25}
+    strategy.params.z_window: {type: int, low: 20, high: 80, step: 10}
+    strategy.params.hedge_window: {type: int, low: 40, high: 160, step: 20}

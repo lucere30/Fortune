@@ -1,0 +1,17 @@
+base: base.yaml
+strategy:
+  name: ma_cross
+  params: {fast: 20, slow: 100, ma_type: ema, band: 0.005, sizing: inverse_vol, allow_short: false}
+portfolio:
+  scheme: passthrough
+  max_weight: 0.05
+  vol_target: 0.12
+optimize:
+  method: grid
+  select: neighborhood       # pick the best *region*, not the luckiest point
+  space:
+    strategy.params.fast: {type: int, low: 5, high: 50, step: 5}
+    strategy.params.slow: {type: int, low: 60, high: 250, step: 10}
+walk_forward:
+  train_bars: 756
+  test_bars: 252

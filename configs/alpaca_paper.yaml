@@ -1,0 +1,17 @@
+# Paper trading on Alpaca (needs ALPACA_API_KEY_ID / ALPACA_API_SECRET_KEY in the environment).
+# Start with paper.dry_run: true to see the planned orders without sending them.
+base: ma_cross.yaml
+data:
+  source: alpaca
+  freq: 1d
+  symbols: [SPY, QQQ, IWM, EFA, EEM, TLT, IEF, GLD, DBC, VNQ]
+universe: {min_price: 0, min_dollar_volume: 0, min_history: 0}
+execution:
+  fractional: false
+paper:
+  broker: alpaca
+  feed: alpaca
+  lookback_bars: 400
+  poll_seconds: 300
+  dry_run: true
+  max_order_value: 50000

@@ -1,0 +1,27 @@
+# Mixed frequency: engine runs on 5-minute bars, selection uses daily bars (aligned without look-ahead).
+base: base.yaml
+data:
+  freq: 5m
+  extra_freqs: [1d]
+  synthetic: {n_assets: 60, n_bars: 300}
+universe:
+  min_price: 0
+  min_dollar_volume: 0
+  min_history: 0
+strategy:
+  name: daily_select_intraday
+  params:
+    select_factors: [{name: momentum, params: {lookback: 20, skip: 1}}]
+    top_k: 10
+    timing_window: 24
+    flatten_at_close: true
+execution:
+  max_participation: null
+  impact_coef: 0
+portfolio:
+  scheme: passthrough
+optimize:
+  method: grid
+  space:
+    strategy.params.top_k: {type: int, low: 5, high: 20, step: 5}
+    strategy.params.timing_window: {type: int, low: 6, high: 48, step: 6}

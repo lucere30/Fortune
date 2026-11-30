@@ -1,0 +1,29 @@
+base: base.yaml
+strategy:
+  name: multi_factor
+  params:
+    transform: zscore
+    winsor: 3.0
+    factors:
+      - {name: momentum, weight: 1.0, params: {lookback: 252, skip: 21}}
+      - {name: low_volatility, weight: 0.5, params: {window: 60}}
+      - {name: reversal, weight: 0.3, params: {lookback: 5}}
+portfolio:
+  scheme: top_k              # top_k | quantile | rank | zscore
+  long_k: 50
+  short_k: 50
+  long_only: false
+  net_exposure: 0.0
+  gross_leverage: 2.0
+  weighting: inverse_vol
+  rebalance: M               # calendar month-end (or W / Q / an integer bar count)
+  max_weight: 0.03
+optimize:
+  method: optuna
+  n_trials: 150
+  space:
+    strategy.params.factors.0.params.lookback: {type: int, low: 63, high: 252, step: 21}
+    strategy.params.factors.1.weight: {type: float, low: 0.0, high: 1.5}
+    strategy.params.factors.2.weight: {type: float, low: 0.0, high: 1.0}
+    portfolio.long_k: {type: int, low: 20, high: 100, step: 10}
+    portfolio.rebalance: {type: categorical, choices: ["W", "M", "21"]}

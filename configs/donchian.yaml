@@ -1,0 +1,20 @@
+base: base.yaml
+strategy:
+  name: donchian
+  params: {entry_window: 55, exit_window: 20, atr_window: 20, stop_atr: 3.0, sizing: vol_target, asset_vol_target: 0.2, allow_short: true}
+portfolio:
+  scheme: passthrough
+  normalize_passthrough: true
+  gross_leverage: 1.5
+  max_weight: 0.05
+optimize:
+  method: optuna
+  n_trials: 200
+  sampler: tpe
+  objective: [sharpe, max_drawdown]      # multi-objective -> Pareto front (NSGA-II / TPE)
+  direction: [maximize, minimize]
+  space:
+    strategy.params.entry_window: {type: int, low: 20, high: 120, step: 5}
+    strategy.params.exit_window: {type: int, low: 5, high: 60, step: 5}
+    strategy.params.stop_atr: {type: float, low: 0.0, high: 5.0, step: 0.5}
+    execution.rebalance_threshold: {type: float, low: 0.0, high: 0.01}

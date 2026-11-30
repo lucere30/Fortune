@@ -1,0 +1,34 @@
+# Shared defaults. Every other config does `base: base.yaml` and overrides what it needs.
+# Run `fortune config -c configs/<file>.yaml` to see the fully resolved config including all defaults.
+data:
+  source: synthetic          # synthetic | parquet | yfinance | alpaca | csv
+  freq: 1d
+  synthetic:
+    n_assets: 500
+    n_bars: 2520             # ~10 years of daily bars
+    momentum_strength: 0.2
+    listing_prob: 0.15
+    delisting_prob: 0.15
+universe:
+  min_price: 5
+  min_dollar_volume: 1.0e+6
+  min_history: 60
+execution:
+  price: open                # fill at the next bar's open
+  delay: 1
+  commission_per_share: 0.005
+  min_commission: 1.0
+  slippage_bps: 2
+  impact_coef: 0.1
+  max_participation: 0.05
+  rebalance_threshold: 0.002
+  borrow_bps_annual: 50
+backtest:
+  init_cash: 1000000
+optimize:
+  n_jobs: -1
+  objective: sharpe
+  constraints:
+    max_drawdown: {max: 0.35}
+report:
+  out_dir: runs
