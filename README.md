@@ -148,10 +148,11 @@ Numba 默认改用 fork 安全的 `workqueue` 线程层（GNU OpenMP 层在 fork
 - **幸存者偏差**：没有配置 `universe.membership_file` 时，框架会发出警告。用免费数据源做全市场选股，回测收益会被系统性高估。拿到带退市股的历史成分数据后，只需提供 `symbol,start,end` 格式的 CSV。
 - 推荐方案：日线覆盖全市场，分钟线只拉选中的子集（`data.extra_symbols`）。
 
-## 未验证部分（请先看这里）
+## 验证状态（请先看这里）
 
-- `fetch_alpaca`、`AlpacaBroker`、`AlpacaPollingFeed` 是按 Alpaca 公开的 v2 API 写的。开发环境里既没有 API key，也无法访问 Alpaca 文档站，**这些代码没有对真实服务运行过**。首次使用请设置 `paper.dry_run: true`，只打印订单不发送。
-- yfinance 适配器同样没有在开发环境联网测试过（Yahoo 被网络策略屏蔽）。
+- **yfinance**：已在开发环境联网实测。下载 15 只股票的日线（2012 年至今）后入库、回测；入库数据的价格和时间戳（含夏令时切换）已与 yfinance 原始数据逐条核对。盘中尚未完成的当日 bar 会被丢弃，不会被当作收盘价写入。
+- **Alpaca**：请求参数、返回字段、交易接口字段都已对照 Alpaca 官方 OpenAPI 文档（Market Data v1.1、Trading API v2.0.1）核对，并用模拟 HTTP 会话测试了翻页、时间戳换算、空头持仓方向、零股限制、跨零订单拆分、dry-run 和实盘双重开关。**尚未用真实 API key 跑过。** 首次使用请先设 `paper.dry_run: true`。
+  - 一处假设：文档没有写明分钟线 `t` 是区间开始还是结束，代码按“开始”处理（完成时间 = `t` + bar 长度）。拿到 key 后请先用一根已知的 bar 核对。日线不受影响（三种常见写法都能映射到正确的交易日）。
 - 实盘下单需要同时满足 `paper.allow_live: true` 和环境变量 `FORTUNE_ALLOW_LIVE=1`，否则一律走模拟盘端点。
 - 模拟盘按滚动窗口（`paper.lookback_bars`）计算信号。对有状态的策略（如通道突破），如果窗口比回测历史短，信号可能与回测不同。
 
@@ -161,7 +162,7 @@ Numba 默认改用 fork 安全的 `workqueue` 线程层（GNU OpenMP 层在 fork
 python -m pytest -q
 ```
 
-覆盖内容：各内核与 pandas 参考实现对拍；每个策略和组合层的未来函数扰动检测；引擎记账（成本、做空、整手、参与率、退市）；模拟盘回放与回测逐 bar 一致；网格、随机、Optuna 并行调参；PBO 与 DSR 在纯噪声和真实信号上的表现；Walk-forward；存储往返；跨夏令时的日历计算。
+覆盖内容：各内核与 pandas 参考实现对拍；Alpaca 适配器（模拟 HTTP 会话）；每个策略和组合层的未来函数扰动检测；引擎记账（成本、做空、整手、参与率、退市）；模拟盘回放与回测逐 bar 一致；网格、随机、Optuna 并行调参；PBO 与 DSR 在纯噪声和真实信号上的表现；Walk-forward；存储往返；跨夏令时的日历计算。
 
 ## 目录
 

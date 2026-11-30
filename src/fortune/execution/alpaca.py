@@ -1,9 +1,9 @@
 """Alpaca Trading API broker (paper by default).
 
-UNTESTED against the live service from this repository: the request/response field names follow
-Alpaca's public v2 Trading API as commonly documented (``/v2/account``, ``/v2/positions``,
-``/v2/orders``; headers ``APCA-API-KEY-ID`` / ``APCA-API-SECRET-KEY``). Verify with a paper
-account (``paper.dry_run: true`` first) before relying on it.
+Request/response fields were checked against Alpaca's published Trading API OpenAPI spec (v2.0.1:
+``/v2/account``, ``/v2/positions``, ``POST/DELETE /v2/orders``, headers ``APCA-API-KEY-ID`` /
+``APCA-API-SECRET-KEY``) but have not been exercised with real credentials from this repository.
+Verify with a paper account (``paper.dry_run: true`` first) before relying on it.
 
 Live trading requires BOTH ``paper.allow_live: true`` in the config AND the environment variable
 ``FORTUNE_ALLOW_LIVE=1``; otherwise the paper endpoint is always used.
@@ -11,12 +11,13 @@ Live trading requires BOTH ``paper.allow_live: true`` in the config AND the envi
 from __future__ import annotations
 
 import logging
+import math
 import os
 import uuid
 
 from ..config.schema import PaperConfig
 from ..data.sources.remote import alpaca_keys
-from .broker import Account, Broker, Order
+from .broker import Account, Broker, Order, plan_orders
 
 log = logging.getLogger(__name__)
 
@@ -43,13 +44,49 @@ class AlpacaBroker(Broker):
 
     def account(self) -> Account:
         a = self._get("/v2/account")
-        pos = {p["symbol"]: float(p["qty"]) for p in self._get("/v2/positions")}
+        pos = {}
+        for p in self._get("/v2/positions"):
+            # the spec documents qty as "the number of shares" with a separate side (long/short):
+            # take the direction from `side` so shorts are negative whatever the sign of qty
+            q = abs(float(p["qty"]))
+            pos[p["symbol"]] = -q if str(p.get("side", "long")).lower() == "short" else q
         return Account(float(a["equity"]), float(a["cash"]), pos)
+
+    def submit_targets(self, weights, ref_prices, ex, max_order_value=None) -> list[Order]:
+        """Plan share orders, apply paper.* order settings, split orders that cross zero, then submit."""
+        acct = self.account()
+        planned = plan_orders(weights, acct.positions, ref_prices, acct.equity, ex, max_order_value)
+        orders: list[Order] = []
+        for o in planned:
+            cur = acct.positions.get(o.symbol, 0.0)
+            legs = [o.qty]
+            if cur != 0 and (cur + o.qty) * cur < 0:          # long -> short or short -> long
+                legs = [-cur, o.qty + cur]                     # close first, then open the other side
+            for q in legs:
+                orders.append(self._shape(Order(o.symbol, q), ref_prices.get(o.symbol)))
+        orders = [o for o in orders if o.qty != 0]
+        if orders:
+            self.submit(orders)
+        return orders
+
+    def _shape(self, o: Order, ref: float | None) -> Order:
+        c = self.cfg
+        o.type = c.order_type
+        o.time_in_force = c.time_in_force
+        if o.type == "limit" and ref:
+            off = c.limit_offset_bps * 1e-4
+            o.limit_price = ref * (1 + off) if o.qty > 0 else ref * (1 - off)
+        # Alpaca: fractional quantities only for market orders with time_in_force=day
+        if (o.type != "market" or o.time_in_force != "day") and not float(o.qty).is_integer():
+            o.qty = float(math.trunc(o.qty))
+        return o
 
     def submit(self, orders: list[Order]) -> list[str]:
         ids = []
         for o in orders:
-            body = {"symbol": o.symbol, "qty": str(abs(o.qty)), "side": "buy" if o.qty > 0 else "sell",
+            if o.qty == 0:
+                continue
+            body = {"symbol": o.symbol, "qty": _fmt_qty(abs(o.qty)), "side": "buy" if o.qty > 0 else "sell",
                     "type": o.type, "time_in_force": o.time_in_force,
                     "client_order_id": o.client_id or f"fortune-{uuid.uuid4().hex[:20]}"}
             if o.type == "limit" and o.limit_price is not None:
@@ -68,3 +105,7 @@ class AlpacaBroker(Broker):
     def cancel_all(self) -> None:
         if not self.cfg.dry_run:
             self.s.delete(f"{self.base}/v2/orders", timeout=30)
+
+
+def _fmt_qty(q: float) -> str:
+    return f"{q:.6f}".rstrip("0").rstrip(".")

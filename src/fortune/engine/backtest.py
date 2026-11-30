@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import json
 import logging
-import warnings
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -74,9 +73,7 @@ class Backtester:
         if key == json.dumps(self.base_cfg.universe.model_dump(), sort_keys=True) and self.data.universe is not None:
             return self.data.universe
         if key not in self._universe_cache:
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore")
-                self._universe_cache[key] = build_universe(self.data.primary, cfg.universe, self.data.source)
+            self._universe_cache[key] = build_universe(self.data.primary, cfg.universe, self.data.source, warn=False)
         return self._universe_cache[key]
 
     def _last_valid_rows(self) -> np.ndarray:

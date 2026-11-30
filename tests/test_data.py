@@ -97,3 +97,9 @@ def test_calendar_matches_zoneinfo_across_dst():
     exp = (mins > 570) & (mins <= 960) & (mins - 5 >= 570)
     np.testing.assert_array_equal(regular_session_mask(ns, 5), exp)
     assert exp.sum() == 4 * 78
+
+
+def test_drop_incomplete_bars():
+    from fortune.data.sources.remote import drop_incomplete
+    df = pl.DataFrame({"symbol": ["A", "A"], "ts": [100, 200], "close": [1.0, 2.0]})
+    assert drop_incomplete(df, now_ns=150)["ts"].to_list() == [100]

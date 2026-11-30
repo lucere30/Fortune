@@ -26,6 +26,16 @@ def _daily_close_ns(dates: pl.Series) -> pl.Series:
             .dt.replace_time_zone(TZ).dt.convert_time_zone("UTC").dt.epoch("ns"))
 
 
+def drop_incomplete(df: pl.DataFrame, now_ns: int | None = None) -> pl.DataFrame:
+    """Drop bars whose completion time is still in the future (e.g. today's session while it trades).
+
+    Sources return the in-progress bar with its *current* price; storing it as a finished bar would
+    plant a wrong close in the store (and in paper trading, act on it).
+    """
+    now = time.time_ns() if now_ns is None else now_ns
+    return df.filter(pl.col("ts") <= now)
+
+
 def _chunks(seq: Sequence[str], n: int) -> Iterable[list[str]]:
     for i in range(0, len(seq), n):
         yield list(seq[i:i + n])
@@ -96,7 +106,7 @@ def fetch_yfinance(symbols: Sequence[str], freq: str, start: str | None, end: st
         time.sleep(pause)
     if not frames:
         return normalize_long(pl.DataFrame(schema={"symbol": pl.Utf8, "ts": pl.Int64}))
-    return normalize_long(pl.concat([normalize_long(f) for f in frames]))
+    return drop_incomplete(normalize_long(pl.concat([normalize_long(f) for f in frames])))
 
 
 # ============================================================================ Alpaca
@@ -122,10 +132,12 @@ def fetch_alpaca(symbols: Sequence[str], freq: str, start: str, end: str | None 
                  batch: int = 100, limit: int = 10000, session=None) -> pl.DataFrame:
     """Historical bars from Alpaca Market Data v2 (``GET /v2/stocks/bars``).
 
-    NOTE: written against Alpaca's documented request shape (symbols / timeframe / start / end / feed /
-    adjustment / limit / page_token, headers APCA-API-KEY-ID / APCA-API-SECRET-KEY, response
-    ``bars`` + ``next_page_token``). It has not been exercised against the live service from this
-    repository yet -- verify on first use. Bar ``t`` is treated as the bar *start* time.
+    Parameters and response shape were checked against Alpaca's Market Data OpenAPI spec (symbols
+    comma-separated, timeframe ``[1-59]Min`` / ``[1-23]Hour`` / ``1Day`` / ``1Week``, limit <= 10000,
+    adjustment ``raw|split|dividend|spin-off|all``, feed ``sip|iex|...``, page_token /
+    next_page_token, headers APCA-API-KEY-ID / APCA-API-SECRET-KEY). Not yet exercised with real
+    credentials. ASSUMPTION (not stated in the spec): bar ``t`` is the interval *start*, so intraday
+    bars are stamped ``t + bar length``; verify against a known bar on first use.
     """
     import requests  # optional dependency
 
@@ -165,8 +177,11 @@ def fetch_alpaca(symbols: Sequence[str], freq: str, start: str, end: str | None 
     if is_intraday(freq):
         df = df.with_columns((pl.col("t").dt.epoch("ns") + step_ns).alias("ts"))
     else:
-        df = df.with_columns(_daily_close_ns(df["t"].dt.convert_time_zone(TZ).dt.date()).alias("ts"))
-    return normalize_long(df)
+        # The spec does not say where in the day a daily bar's `t` sits (NY midnight, UTC midnight or the
+        # open are all plausible). t + 12h lands on the same New York session date for all of them.
+        day = (df["t"] + pl.duration(hours=12)).dt.convert_time_zone(TZ).dt.date()
+        df = df.with_columns(_daily_close_ns(day).alias("ts"))
+    return drop_incomplete(normalize_long(df))
 
 
 def fetch(source: str, symbols: Sequence[str], freq: str, start: str | None, end: str | None, **kw) -> pl.DataFrame:

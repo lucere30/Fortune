@@ -164,7 +164,7 @@ class LiveRunner:
         for f, e in self.extras.items():
             extras[f] = e.islice(0, int(np.searchsorted(e.index, panel.index[-1], side="right")))
         # warn about survivorship once, not on every bar
-        uni = build_universe(panel, self.cfg.universe, "synthetic" if self._warned else self._uni_source)
+        uni = build_universe(panel, self.cfg.universe, self._uni_source, warn=not self._warned)
         self._warned = True
         bundle = DataBundle(panel, extras, uni, "live")
         raw = self.strategy.generate(bundle)

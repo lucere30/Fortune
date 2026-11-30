@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import logging
-import warnings
 
 import numpy as np
 import polars as pl
@@ -49,13 +48,12 @@ def _read_membership(panel: Panel, path: str) -> np.ndarray:
     return mask
 
 
-def build_universe(panel: Panel, cfg: UniverseConfig, source: str = "") -> np.ndarray:
+def build_universe(panel: Panel, cfg: UniverseConfig, source: str = "", warn: bool = True) -> np.ndarray:
     close = np.asarray(panel.close, dtype=np.float64)
     mask = np.isfinite(close) & (close > 0)
     if cfg.membership_file:
         mask &= membership_mask(panel, cfg.membership_file)
-    elif cfg.warn_survivorship and source not in ("synthetic",):
-        warnings.warn(SURVIVORSHIP_WARNING, stacklevel=2)
+    elif warn and cfg.warn_survivorship and source not in ("synthetic",):
         log.warning(SURVIVORSHIP_WARNING)
     if cfg.min_price > 0:
         mask &= close >= cfg.min_price
