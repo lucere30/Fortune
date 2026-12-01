@@ -49,3 +49,14 @@ def test_dates_stay_strings(tmp_path):
     (tmp_path / "c.yaml").write_text("strategy: {name: ma_cross}\ndata: {start: 2020-01-02}\n")
     cfg = load_config(tmp_path / "c.yaml", ["backtest.start=2021-03-04"])
     assert cfg.data.start == "2020-01-02" and cfg.backtest.start == "2021-03-04"
+
+
+def test_cn_presets_use_a_share_fees():
+    import glob
+    for f in glob.glob("configs/*.yaml"):
+        cfg = load_config(f) if not f.endswith("base.yaml") else None
+        if cfg is None or cfg.data.market != "cn":
+            continue
+        ex = cfg.execution
+        assert ex.commission_per_share == 0 and ex.min_commission >= 5, f
+        assert ex.lot_size == 100 and not ex.allow_short and not ex.fractional, f
