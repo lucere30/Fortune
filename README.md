@@ -11,7 +11,8 @@
 
 ## Windows 一键使用（推荐）
 
-1. 打开仓库的 **Actions** 页面 → 工作流 `tests-and-windows-exe` → 最新一次成功运行 → 页面底部 **Artifacts** 下载 `Fortune-windows`（需登录 GitHub）。
+1. 下载最新版（无需登录，链接固定）：<https://github.com/lucere30/Fortune/releases/latest/download/Fortune-windows.zip>
+   ——历史版本见 [Releases 页面](https://github.com/lucere30/Fortune/releases)。每次 `claude/windows-ui` 分支有更新，且 Linux / Windows 全部测试和 exe 自检通过后，会自动发布新版本（保留最近 5 个）。
 2. 解压到任意**可写**文件夹（如“文档”或 D 盘），不要放在 `C:\Program Files`。
 3. 双击 `Fortune\Fortune.exe`：会弹出一个黑色窗口（运行日志），并自动在浏览器打开中文界面。关闭黑窗口或在网页里点「退出程序」即可结束。
 4. Windows 可能提示“已保护你的电脑”（程序未做数字签名）：点「更多信息」→「仍要运行」。
@@ -226,7 +227,7 @@ Linux 下 Numba 默认改用 fork 安全的 `workqueue` 线程层（GNU OpenMP �
   - 读取模拟盘账户、按策略生成订单（dry-run，未真正发送）均正常。**真正提交订单还没有实测过**，首次使用请先保持 `paper.dry_run: true`。
 - **A 股 akshare**：已联网实测 15 只股票 2016 年至今的日线；除息日参考价经核对（如平安银行 2024-06-14：10.80 − 0.719 = 10.08）。东方财富分钟线接口在开发环境被限流，**未实测**。
 - **baostock**：开发环境无法连接，**未实测**。
-- **Windows exe**：由 GitHub Actions 在 Windows 机器上运行全部测试、打包并对 exe 做自检（回测、多进程调参、界面服务）。本仓库的开发环境无法读取 Actions 运行结果，请在 Actions 页面查看是否通过。
+- **Windows exe**：由 GitHub Actions 在 Windows 机器上运行全部测试、打包并对 exe 做自检（回测、多进程调参、界面服务），全部通过才会发布 Release。双击后自动打开浏览器这一步无法在 CI 中观察。
 - 实盘下单需要同时满足 `paper.allow_live: true` 和环境变量 `FORTUNE_ALLOW_LIVE=1`，否则一律走模拟盘端点。
 - 模拟盘按滚动窗口（`paper.lookback_bars`）计算信号。对有状态的策略（如通道突破），如果窗口比回测历史短，信号可能与回测不同。
 
@@ -257,6 +258,6 @@ src/fortune/
   ui/          网页服务与中文前端（static/index.html）
 configs/       示例配置
 packaging/     exe 启动器与 PyInstaller 配置
-.github/workflows/  测试 + Windows exe 打包
+.github/workflows/  测试 + Windows exe 打包 + 自动发布 Release
 tests/
 ```

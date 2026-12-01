@@ -47,3 +47,59 @@ jobs:
           name: Fortune-windows
           path: Fortune-windows.zip
           retention-days: 30
+
+  # Publish a GitHub Release only after every test and the exe self-test passed.
+  # Fixed download link (always the newest build):
+  #   https://github.com/<owner>/<repo>/releases/latest/download/Fortune-windows.zip
+  release:
+    needs: [test-linux, windows-exe]
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      KEEP_RELEASES: "5"
+      COMMIT_MSG: ${{ github.event.head_commit.message }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Fortune-windows
+      - name: Release notes
+        run: |
+          {
+            echo "## 下载"
+            echo ""
+            echo "下载下方附件 **Fortune-windows.zip**（固定链接永远指向最新版：https://github.com/${GH_REPO}/releases/latest/download/Fortune-windows.zip ）。"
+            echo ""
+            echo "## 使用"
+            echo ""
+            echo "1. 解压到一个可写的文件夹（例如 D:\\Fortune 或“文档”），不要放在 C:\\Program Files。"
+            echo "2. 双击 Fortune\\Fortune.exe：会出现日志窗口，并自动在浏览器打开中文界面。"
+            echo "3. 若提示“Windows 已保护你的电脑”（程序未签名），点「更多信息」→「仍要运行」。"
+            echo "4. 配置、数据、缓存和报告都保存在程序所在文件夹；升级时可把旧版本的 configs、data 文件夹拷到新版本里。"
+            echo ""
+            echo "## 本版本"
+            echo ""
+            echo "- 提交：${GITHUB_SHA:0:7}（分支 ${GITHUB_REF_NAME}）"
+            echo "- 说明：$(printf '%s' "${COMMIT_MSG:-手动触发构建}" | head -n 1)"
+            echo "- 已通过：Linux 与 Windows 全部自动化测试；打包后的 exe 自检（回测、多进程调参、界面服务）"
+            echo ""
+            echo "尚未验证的部分见仓库 README 的「验证状态」一节。"
+          } > notes.md
+      - name: Publish release
+        run: |
+          TAG="win-build-${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" Fortune-windows.zip \
+            --target "$GITHUB_SHA" \
+            --title "Fortune Windows 版 #${GITHUB_RUN_NUMBER}（$(date -u +%Y-%m-%d)）" \
+            --notes-file notes.md --latest
+      - name: Keep only the newest releases
+        run: |
+          gh release list --limit 100 --json tagName,createdAt \
+            --jq "[.[] | select(.tagName | startswith(\"win-build-\"))] | sort_by(.createdAt) | reverse | .[${KEEP_RELEASES}:] | .[].tagName" |
+          while read -r tag; do
+            [ -n "$tag" ] && gh release delete "$tag" --yes --cleanup-tag
+          done
