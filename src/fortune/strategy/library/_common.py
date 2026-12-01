@@ -6,7 +6,7 @@ import numpy as np
 from numba import njit, prange
 from pydantic import BaseModel, ConfigDict, Field
 
-from ...data.panel import Panel, bars_per_year
+from ...data.panel import Panel, panel_bars_per_year
 from ...features import kernels as K
 from ...features.cache import cached
 from ...features.library import compute, realized_vol
@@ -70,7 +70,7 @@ def size_positions(pos: np.ndarray, panel: Panel, universe: np.ndarray | None, s
     if sizing == "equal_active":
         act = np.maximum(((pos != 0) & elig).sum(1, keepdims=True), 1)
         return np.where(elig, pos / act, 0.0)
-    vol = realized_vol(panel.close, vol_lookback) * np.sqrt(bars_per_year(panel.freq))
+    vol = realized_vol(panel.close, vol_lookback) * np.sqrt(panel_bars_per_year(panel))
     with np.errstate(divide="ignore", invalid="ignore"):
         inv = np.where(elig & (vol > 0), 1.0 / vol, 0.0)
     if sizing == "inverse_vol":
@@ -113,4 +113,4 @@ def hysteresis(sig, upper, lower, allow_short):
 
 
 def annual_factor(panel: Panel) -> float:
-    return float(np.sqrt(bars_per_year(panel.freq)))
+    return float(np.sqrt(panel_bars_per_year(panel)))

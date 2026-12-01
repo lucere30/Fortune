@@ -21,7 +21,10 @@ import polars as pl
 from .panel import Panel, is_intraday
 
 BAR_COLUMNS = ["open", "high", "low", "close", "volume"]
+# optional columns (A-shares): unadjusted prices for price-limit checks, ST flag, trading status
+EXTRA_COLUMNS = ["open_raw", "high_raw", "low_raw", "close_raw", "preclose_raw", "is_st", "tradestatus"]
 LONG_SCHEMA = {"symbol": pl.Utf8, "ts": pl.Int64, **{c: pl.Float64 for c in BAR_COLUMNS}}
+EXTRA_SCHEMA = {c: pl.Float64 for c in EXTRA_COLUMNS}
 
 
 def _safe(sym: str) -> str:
@@ -29,12 +32,13 @@ def _safe(sym: str) -> str:
 
 
 def normalize_long(df: pl.DataFrame) -> pl.DataFrame:
-    cols = [c for c in LONG_SCHEMA if c in df.columns]
-    df = df.select([pl.col(c).cast(LONG_SCHEMA[c]) for c in cols])
+    schema = {**LONG_SCHEMA, **EXTRA_SCHEMA}
+    cols = [c for c in schema if c in df.columns]
+    df = df.select([pl.col(c).cast(schema[c]) for c in cols])
     for c in BAR_COLUMNS:
         if c not in df.columns:
             df = df.with_columns(pl.lit(None, dtype=pl.Float64).alias(c))
-    return df.select(list(LONG_SCHEMA))
+    return df.select(list(LONG_SCHEMA) + [c for c in EXTRA_COLUMNS if c in df.columns])
 
 
 class ParquetStore:
@@ -76,7 +80,7 @@ class ParquetStore:
     def _upsert(path: Path, part: pl.DataFrame) -> int:
         path.parent.mkdir(parents=True, exist_ok=True)
         if path.exists():
-            part = pl.concat([pl.read_parquet(path), part], how="vertical_relaxed")
+            part = pl.concat([pl.read_parquet(path), part], how="diagonal_relaxed")
         part = part.unique(subset=["ts"], keep="last").sort("ts")
         tmp = path.with_suffix(".tmp")
         part.write_parquet(tmp, compression="zstd", statistics=True)
@@ -84,17 +88,18 @@ class ParquetStore:
         return part.height
 
     def read(self, symbols: Sequence[str] | None, freq: str, start_ns: int | None = None, end_ns: int | None = None,
-             fields: Iterable[str] = BAR_COLUMNS) -> pl.DataFrame:
+             fields: Iterable[str] = tuple(BAR_COLUMNS)) -> pl.DataFrame:
         syms = list(symbols) if symbols else self.symbols(freq)
         files = [str(f) for s in syms for f in self._files(freq, s)]
         if not files:
             return pl.DataFrame(schema=LONG_SCHEMA)
-        lf = pl.scan_parquet(files)
+        lf = pl.concat([pl.scan_parquet(f) for f in files], how="diagonal_relaxed")
         if start_ns is not None:
             lf = lf.filter(pl.col("ts") >= start_ns)
         if end_ns is not None:
             lf = lf.filter(pl.col("ts") <= end_ns)
-        return lf.select(["symbol", "ts", *fields]).collect()
+        have = set(lf.collect_schema().names())
+        return lf.select(["symbol", "ts", *[f for f in fields if f in have]]).collect()
 
 
 def long_to_panel(df: pl.DataFrame, freq: str, fields: Sequence[str], symbols: Sequence[str] | None = None,
@@ -111,7 +116,7 @@ def long_to_panel(df: pl.DataFrame, freq: str, fields: Sequence[str], symbols: S
     keep = si >= 0
     ti, si = ti[keep], si[keep]
     out = {}
-    for f in fields:
+    for f in [f for f in fields if f in df.columns]:
         arr = np.full((len(index), len(symbols)), np.nan, dtype=dtype)
         vals = df[f].to_numpy()[keep]
         arr[ti, si] = vals
@@ -122,7 +127,7 @@ def long_to_panel(df: pl.DataFrame, freq: str, fields: Sequence[str], symbols: S
 def panel_to_long(panel: Panel) -> pl.DataFrame:
     T, N = panel.shape
     data = {"symbol": np.repeat(panel.symbols, T), "ts": np.tile(panel.index, N)}
-    for f in BAR_COLUMNS:
+    for f in BAR_COLUMNS + EXTRA_COLUMNS:
         if f in panel.fields:
             data[f] = np.asarray(panel.fields[f], dtype=np.float64).T.ravel()
     df = pl.DataFrame(data)
@@ -146,7 +151,7 @@ class PanelCache:
         meta_f = d / "meta.json"
         if not meta_f.exists():
             return None
-        meta = json.loads(meta_f.read_text())
+        meta = json.loads(meta_f.read_text(encoding="utf-8"))
         fields = {f: np.load(d / f"{f}.npy", mmap_mode="r") for f in meta["fields"]}
         return Panel(np.load(d / "index.npy"), np.array(meta["symbols"]), fields, meta["freq"], meta.get("meta", {}))
 
@@ -159,4 +164,4 @@ class PanelCache:
         (d / "meta.json").write_text(json.dumps({
             "fields": list(panel.fields), "symbols": panel.symbols.tolist(), "freq": panel.freq,
             "meta": {k: v for k, v in panel.meta.items() if isinstance(v, (str, int, float, bool, list))},
-        }))
+        }), encoding="utf-8")

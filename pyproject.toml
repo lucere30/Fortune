@@ -16,6 +16,7 @@ dependencies = [
     "pydantic>=2.5",
     "pyyaml>=6",
     "scipy>=1.11",
+    "tzdata; sys_platform == 'win32'",
 ]
 
 [project.optional-dependencies]

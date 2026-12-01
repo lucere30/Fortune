@@ -19,9 +19,16 @@ def simulate_shares(target, rebalance, exec_px, close, volume, sigma, last_valid
                     init_cash, delay, comm_bps, comm_ps, min_comm, slip_bps, impact_coef,
                     max_part, threshold, min_trade_value, fractional, lot, allow_short,
                     borrow_bar, cash_rate_bar, margin_rate_bar, close_on_delist,
-                    record_pos, record_trades, max_trades):
+                    record_pos, record_trades, max_trades,
+                    use_limits, no_buy, no_sell, t_plus_one, day_id, sell_tax, both_fee):
+    """Market-rule arguments (A-shares):
+    use_limits / no_buy / no_sell : (T, N) flags at the fill bar (limit-up, limit-down, suspended)
+    t_plus_one / day_id           : shares bought in a session cannot be sold in the same session
+    sell_tax / both_fee           : (T,) fractions of notional (stamp duty on sells, transfer fee both ways)
+    """
     T, N = close.shape
     shares = np.zeros(N)
+    bought_today = np.zeros(N)
     last_px = np.full(N, np.nan)
     equity = np.empty(T)
     cash_out = np.empty(T)
@@ -43,6 +50,9 @@ def simulate_shares(target, rebalance, exec_px, close, volume, sigma, last_valid
     ref = np.empty(N)
 
     for t in range(T):
+        if t_plus_one and (t == 0 or day_id[t] != day_id[t - 1]):
+            for i in range(N):
+                bought_today[i] = 0.0
         # ---------------------------------------------------------------- financing (held from t-1 to t)
         if t > 0:
             sv = 0.0
@@ -87,14 +97,24 @@ def simulate_shares(target, rebalance, exec_px, close, volume, sigma, last_valid
                     if not fractional:
                         desired = np.trunc(desired / lot) * lot
                     d = desired - shares[i]
+                    if use_limits and ((d > 0 and no_buy[t, i]) or (d < 0 and no_sell[t, i])):
+                        continue  # limit-up (cannot buy) / limit-down (cannot sell) / suspended
+                    if t_plus_one and d < 0 and shares[i] > 0:
+                        sellable = shares[i] - bought_today[i]
+                        if sellable <= 0:
+                            continue
+                        if -d > sellable:
+                            d = -sellable
                     if max_part > 0 and t > 0:
                         v = volume[t - 1, i]
                         if v == v:
                             capq = max_part * v
                             if abs(d) > capq:
                                 d = capq if d > 0 else -capq
-                                if not fractional:
-                                    d = np.trunc(d / lot) * lot
+                    if not fractional and d != 0.0:
+                        # order size in whole lots; odd lots may only be sold as a full exit
+                        if d > 0 or shares[i] + d != 0.0:
+                            d = np.trunc(d / lot) * lot
                     if d == 0.0 or abs(d) * p < min_trade_value or abs(d) * p < 1e-9 * eq:
                         continue  # (the 1e-9*equity floor drops floating-point dust trades)
                     slip = slip_bps * 1e-4
@@ -108,10 +128,15 @@ def simulate_shares(target, rebalance, exec_px, close, volume, sigma, last_valid
                     comm = notional * comm_bps * 1e-4 + abs(d) * comm_ps
                     if comm < min_comm:
                         comm = min_comm
+                    comm += notional * both_fee[t]
+                    if d < 0:
+                        comm += notional * sell_tax[t]
                     cash -= d * fill + comm
                     shares[i] += d
                     if abs(shares[i]) < 1e-12:
                         shares[i] = 0.0
+                    if t_plus_one and d > 0:
+                        bought_today[i] += d
                     traded += notional
                     costs[t] += comm + abs(d) * abs(fill - p)
                     if record_trades:
@@ -137,6 +162,9 @@ def simulate_shares(target, rebalance, exec_px, close, volume, sigma, last_valid
                         comm = abs(d) * fill * comm_bps * 1e-4 + abs(d) * comm_ps
                         if comm < min_comm:
                             comm = min_comm
+                        comm += abs(d) * fill * both_fee[t]
+                        if d < 0:
+                            comm += abs(d) * fill * sell_tax[t]
                         cash -= d * fill + comm
                         shares[i] = 0.0
                         traded += abs(d) * fill

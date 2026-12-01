@@ -5,7 +5,7 @@ import numpy as np
 from pydantic import Field
 
 from ...data.bundle import DataBundle
-from ...data.calendar import session_dates
+from ...data.calendar import panel_tz, session_dates
 from ...features.library import sma
 from ..base import Strategy, StrategyParams, register
 from ._common import FactorSpec, combine_factors
@@ -52,7 +52,7 @@ class DailySelectIntraday(Strategy):
         if data.universe is not None:
             w[~data.universe] = 0.0
         if p.flatten_at_close:
-            d = session_dates(data.primary.index)
+            d = session_dates(data.primary.index, panel_tz(data.primary))
             last = np.r_[d[1:] != d[:-1], True]
             w[last] = 0.0
         return w

@@ -31,10 +31,13 @@ class SyntheticConfig(_Base):
     delisting_prob: float = Field(0.1, ge=0, le=1, description="Share of assets that delist before the end")
     minute_bars_per_day: int = Field(390, ge=1)
     cointegrated_pairs: int = Field(0, ge=0, description="Number of synthetic cointegrated pairs to embed")
+    st_prob: float = Field(0.03, ge=0, le=1, description="(cn) share of assets flagged ST during part of the sample")
+    suspend_prob: float = Field(0.002, ge=0, le=1, description="(cn) per-bar probability of a suspension day")
 
 
 class DataConfig(_Base):
-    source: Literal["synthetic", "parquet", "yfinance", "alpaca", "csv"] = "synthetic"
+    market: Literal["us", "cn"] = Field("us", description="us = US equities, cn = China A-shares (T+1, price limits, stamp duty, 100-share lots)")
+    source: Literal["synthetic", "parquet", "yfinance", "alpaca", "csv", "akshare", "baostock"] = "synthetic"
     root: str = "data"
     cache_dir: str = "cache"
     use_cache: bool = True
@@ -65,6 +68,7 @@ class UniverseConfig(_Base):
     min_history: int = Field(0, ge=0, description="Bars of history required after listing before an asset is eligible")
     top_n_liquid: int | None = Field(None, ge=1, description="Keep only the N most liquid assets at each bar")
     warn_survivorship: bool = True
+    exclude_st: bool = Field(False, description="(cn) drop ST / *ST stocks while flagged (needs an is_st field)")
 
 
 # --------------------------------------------------------------------------- strategy
@@ -117,6 +121,11 @@ class ExecutionConfig(_Base):
     cash_rate_annual: float = 0.0
     margin_rate_annual: float = 0.0
     close_on_delist: bool = True
+    # ---- market rules (None = market default: on for cn, off for us) ----
+    t_plus_one: bool | None = Field(None, description="Shares bought today cannot be sold until the next session")
+    price_limits: bool | None = Field(None, description="No buys at limit-up / no sells at limit-down, no trades while suspended")
+    sell_tax_bps: float | None = Field(None, ge=0, description="Sell-side tax in bps; None = market schedule (cn stamp duty 10 -> 5 bps from 2023-08-28)")
+    transfer_fee_bps: float | None = Field(None, ge=0, description="Two-sided fee in bps; None = market schedule (cn 0.2 -> 0.1 bps from 2022-04-29)")
 
 
 # --------------------------------------------------------------------------- backtest
@@ -198,7 +207,8 @@ class WalkForwardConfig(_Base):
 # --------------------------------------------------------------------------- paper / live
 class PaperConfig(_Base):
     broker: Literal["sim", "alpaca"] = "sim"
-    feed: Literal["replay", "alpaca"] = "replay"
+    feed: Literal["replay", "alpaca", "akshare", "baostock"] = "replay"
+    replay_pace_seconds: float = Field(0.0, ge=0, description="Pause between replayed bars (to watch a replay live in the UI)")
     lookback_bars: int = Field(300, ge=10, description="History window kept in memory for signal computation")
     poll_seconds: float = Field(60.0, gt=0)
     replay_start: str | None = None
@@ -224,6 +234,12 @@ class ReportConfig(_Base):
 
 
 # --------------------------------------------------------------------------- root
+# Typical retail A-share terms: commission is broker-negotiated (2.5 bps with a 5 CNY minimum is common;
+# set yours), whole 100-share lots, and no short selling (margin short selling is not modelled).
+CN_EXECUTION_DEFAULTS = {"fractional": False, "lot_size": 100.0, "allow_short": False,
+                         "commission_bps": 2.5, "min_commission": 5.0, "commission_per_share": 0.0}
+
+
 class Config(_Base):
     data: DataConfig = Field(default_factory=DataConfig)
     universe: UniverseConfig = Field(default_factory=UniverseConfig)
@@ -235,6 +251,16 @@ class Config(_Base):
     walk_forward: WalkForwardConfig = Field(default_factory=WalkForwardConfig)
     paper: PaperConfig = Field(default_factory=PaperConfig)
     report: ReportConfig = Field(default_factory=ReportConfig)
+
+    @model_validator(mode="after")
+    def _market_defaults(self) -> "Config":
+        """A-share defaults for fields the user did not set explicitly."""
+        if self.data.market == "cn":
+            ex = self.execution
+            for k, v in CN_EXECUTION_DEFAULTS.items():
+                if k not in ex.model_fields_set:
+                    setattr(ex, k, v)
+        return self
 
     @model_validator(mode="after")
     def _space_paths(self) -> "Config":

@@ -55,6 +55,13 @@ def build_universe(panel: Panel, cfg: UniverseConfig, source: str = "", warn: bo
         mask &= membership_mask(panel, cfg.membership_file)
     elif warn and cfg.warn_survivorship and source not in ("synthetic",):
         log.warning(SURVIVORSHIP_WARNING)
+    if panel.meta.get("market") == "cn":
+        from ..market.cn import is_index
+        idx_cols = np.array([is_index(s) for s in panel.symbols])
+        if idx_cols.any():
+            mask &= ~idx_cols[None, :]          # benchmark indices are loaded but never traded
+    if cfg.exclude_st and "is_st" in panel:
+        mask &= ~(np.nan_to_num(np.asarray(panel["is_st"], dtype=np.float64)) > 0)
     if cfg.min_price > 0:
         mask &= close >= cfg.min_price
     if cfg.max_price is not None:

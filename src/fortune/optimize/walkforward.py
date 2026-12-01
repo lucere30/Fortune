@@ -12,7 +12,7 @@ from ..analytics.metrics import compute_metrics
 from ..config.loader import config_with
 from ..config.schema import Config
 from ..engine.backtest import Backtester
-from .search import optimize
+from .search import make_pool, optimize
 
 log = logging.getLogger(__name__)
 
@@ -60,19 +60,27 @@ def fold_ranges(a: int, b: int, train: int, test: int, step: int, anchored: bool
     return out
 
 
-def walk_forward(cfg: Config, bt: Backtester | None = None, progress=None) -> WalkForwardResult:
+def walk_forward(cfg: Config, bt: Backtester | None = None, progress=None, should_stop=None) -> WalkForwardResult:
     bt = bt or Backtester(cfg)
     wf = cfg.walk_forward
     a, b = bt.eval_range(cfg)
     folds_r = fold_ranges(a, b, wf.train_bars, wf.test_bars, wf.step_bars or wf.test_bars, wf.anchored)
     if len(folds_r) < wf.min_folds:
         raise ValueError(f"only {len(folds_r)} folds fit in the data; reduce train_bars/test_bars")
+    pool = make_pool(cfg, bt)  # one worker pool for all folds (spawned workers start only once)
+    try:
+        return _run_folds(cfg, bt, folds_r, pool, progress, should_stop)
+    finally:
+        pool.close()
+
+
+def _run_folds(cfg, bt, folds_r, pool, progress, should_stop) -> WalkForwardResult:
     folds: list[Fold] = []
     oos_r: list[np.ndarray] = []
     oos_i: list[np.ndarray] = []
     bpy = bt.bars_per_year(cfg)
     for k, ((tl, th), (sl, sh)) in enumerate(folds_r):
-        opt = optimize(cfg, bt, rows=(tl, th))
+        opt = optimize(cfg, bt, rows=(tl, th), pool=pool, should_stop=should_stop)
         best_cfg = config_with(cfg, opt.best_params)
         res = bt.run(best_cfg, sl, sh, light=True)
         folds.append(Fold(k, (tl, th), (sl, sh), opt.best_params, opt.best_metrics, res.metrics))

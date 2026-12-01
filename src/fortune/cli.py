@@ -101,7 +101,7 @@ def cmd_factor(args) -> int:
     strat = make_strategy(cfg.strategy.name, cfg.strategy.params)
     raw = strat.generate(bt.data)
     hz = tuple(int(x) for x in args.horizons.split(","))
-    rep = factor_report(raw, bt.data.primary.close, hz, args.quantiles, bars_per_year(bt.data.freq))
+    rep = factor_report(raw, bt.data.primary.close, hz, args.quantiles, bars_per_year(bt.data.freq, cfg.data.market))
     print(json.dumps(rep, indent=2, default=float))
     return 0
 
@@ -120,26 +120,25 @@ def cmd_paper(args) -> int:
 
 
 def cmd_data(args) -> int:
-    from .data.bundle import _store_root, _symbols
-    from .data.sources.remote import fetch
+    from .data.bundle import _store_root
+    from .data.fetch import fetch_to_store, write_cn_symbols
     from .data.store import ParquetStore
+    if args.action == "cn-symbols":
+        sp, mp = write_cn_symbols(args.out, include_delisted=not args.no_delisted)
+        print(f"wrote {sp} and {mp}")
+        print("use: data.symbols_file=" + str(sp).replace("\\", "/") + " universe.membership_file=" + str(mp).replace("\\", "/"))
+        return 0
+    if args.config is None:
+        print("-c/--config is required for data fetch / info")
+        return 2
     cfg = _cfg(args)
     d = cfg.data
     if args.action == "fetch":
-        if d.source not in ("yfinance", "alpaca"):
-            print("data fetch needs data.source = yfinance or alpaca")
+        try:
+            fetch_to_store(cfg)
+        except ValueError as e:
+            print(e)
             return 2
-        syms = _symbols(d)
-        if not syms:
-            print("set data.symbols or data.symbols_file")
-            return 2
-        store = ParquetStore(_store_root(d))
-        for f in [d.freq, *d.extra_freqs]:
-            fsyms = d.extra_symbols if (f != d.freq and d.extra_symbols) else syms
-            kw = {"feed": d.alpaca_feed, "adjustment": d.adjustment} if d.source == "alpaca" else {}
-            df = fetch(d.source, fsyms, f, d.start, d.end, **kw)
-            n = store.write(df, f)
-            print(f"{f}: {df.height} rows fetched, {n} rows in store ({len(set(df['symbol'].to_list()))} symbols)")
     else:
         store = ParquetStore(_store_root(d))
         for f in [d.freq, *d.extra_freqs]:
@@ -192,10 +191,12 @@ def main(argv: list[str] | None = None) -> int:
     p = with_cfg(sub.add_parser("paper"))
     p.add_argument("--max-bars", type=int, default=None)
     p.set_defaults(fn=cmd_paper)
-    p = sub.add_parser("data")
-    p.add_argument("action", choices=["fetch", "info"])
-    p.add_argument("-c", "--config", required=True)
+    p = sub.add_parser("data", help="fetch | info | cn-symbols")
+    p.add_argument("action", choices=["fetch", "info", "cn-symbols"])
+    p.add_argument("-c", "--config", default=None)
     p.add_argument("overrides", nargs="*")
+    p.add_argument("--out", default="data/cn", help="cn-symbols: output folder")
+    p.add_argument("--no-delisted", action="store_true", help="cn-symbols: skip delisted stocks")
     p.set_defaults(fn=cmd_data)
     p = sub.add_parser("strategies")
     p.add_argument("name", nargs="?")

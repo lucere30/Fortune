@@ -80,3 +80,37 @@ def test_walk_forward(bt, small_cfg):
     wf = walk_forward(cfg, bt)
     assert len(wf.folds) == 3 and len(wf.oos_returns) == 400   # last test window is partial (600-700)
     assert np.isfinite(wf.oos_metrics["sharpe"])
+
+
+@pytest.mark.parametrize("method", ["grid", "optuna"])
+def test_spawn_workers_match_fork(bt, small_cfg, method, monkeypatch):
+    """Windows / macOS path: spawned workers memory-map the parent's data and give identical results."""
+    cfg = config_with(small_cfg, {"optimize": {
+        "method": method, "n_trials": 6, "n_jobs": 2, "grid_points": 3, "seed": 1, "pbo_splits": 6,
+        "space": {"strategy.params.fast": {"type": "int", "low": 5, "high": 15, "step": 5}}}})
+    monkeypatch.setenv("FORTUNE_MP_START", "fork")
+    a = optimize(cfg, bt)
+    monkeypatch.setenv("FORTUNE_MP_START", "spawn")
+    b = optimize(cfg, bt)
+    assert a.best_params == b.best_params
+    sa = a.table.sort("trial")["sharpe"].to_numpy()
+    sb = b.table.sort("trial")["sharpe"].to_numpy()
+    np.testing.assert_allclose(sa, sb, rtol=1e-12)
+
+
+def test_spawn_walk_forward(bt, small_cfg, monkeypatch):
+    monkeypatch.setenv("FORTUNE_MP_START", "spawn")
+    cfg = config_with(small_cfg, {
+        "optimize": {"method": "grid", "n_jobs": 2, "store_returns": False,
+                     "space": {"strategy.params.fast": {"type": "int", "low": 5, "high": 15, "step": 10}}},
+        "walk_forward": {"train_bars": 300, "test_bars": 150}})
+    wf = walk_forward(cfg, bt)
+    assert len(wf.folds) == 3
+
+
+def test_cancel_optimisation(bt, small_cfg):
+    from fortune.optimize.search import Cancelled
+    cfg = config_with(small_cfg, {"optimize": {"method": "grid", "n_jobs": 1, "store_returns": False, "space": {
+        "strategy.params.fast": {"type": "int", "low": 5, "high": 35, "step": 1}}}})
+    with pytest.raises(Cancelled):
+        optimize(cfg, bt, should_stop=lambda: True)

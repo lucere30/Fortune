@@ -5,8 +5,8 @@ import numpy as np
 from numba import njit, prange
 
 from ..config.schema import PortfolioConfig
-from ..data.calendar import period_end_mask
-from ..data.panel import Panel, bars_per_year
+from ..data.calendar import panel_tz, period_end_mask
+from ..data.panel import Panel, panel_bars_per_year
 from ..features import kernels as K
 from ..features.cache import cached
 from ..features.library import realized_vol, returns
@@ -125,7 +125,7 @@ def _vol_scale(port_ret, lookback, target_per_bar, max_lev):
     return out
 
 
-def rebalance_mask(index: np.ndarray, rule: str, offset: int = 0) -> np.ndarray:
+def rebalance_mask(index: np.ndarray, rule: str, offset: int = 0, tz: str = "America/New_York") -> np.ndarray:
     T = len(index)
     r = str(rule).strip().upper()
     if r.isdigit():
@@ -133,7 +133,7 @@ def rebalance_mask(index: np.ndarray, rule: str, offset: int = 0) -> np.ndarray:
         m = np.zeros(T, dtype=bool)
         m[offset % n::n] = True
         return m
-    m = period_end_mask(index, r)
+    m = period_end_mask(index, r, tz)
     if offset:
         ends = np.flatnonzero(m)
         m = np.zeros(T, dtype=bool)
@@ -161,7 +161,7 @@ def build_targets(raw: np.ndarray, output: str, panel: Panel, universe: np.ndarr
     if cfg.max_weight < 1.0 or np.abs(w).max(initial=0) > cfg.max_weight:
         w = np.clip(w, -cfg.max_weight, cfg.max_weight)
 
-    reb = rebalance_mask(panel.index, cfg.rebalance, cfg.rebalance_offset)
+    reb = rebalance_mask(panel.index, cfg.rebalance, cfg.rebalance_offset, panel_tz(panel))
 
     if cfg.smoothing_halflife > 0 or cfg.vol_target:
         # work on the rebalance-row subsequence so holding periods do not distort the EMA / vol estimate
@@ -176,7 +176,7 @@ def build_targets(raw: np.ndarray, output: str, panel: Panel, universe: np.ndarr
             r = np.nan_to_num(returns(panel.close, 1))
             held = _hold_rows(w, reb)
             port = np.r_[np.nan, (held[:-1] * r[1:]).sum(1)]
-            target = cfg.vol_target / np.sqrt(bars_per_year(panel.freq))
+            target = cfg.vol_target / np.sqrt(panel_bars_per_year(panel))
             scale = _vol_scale(port, cfg.vol_target_lookback, target, cfg.vol_target_max_leverage)
             w = w * scale[:, None]
     return np.ascontiguousarray(w, dtype=np.float64), reb

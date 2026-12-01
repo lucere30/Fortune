@@ -1,12 +1,13 @@
-"""Synthetic US-equity-like market: factor structure, optional momentum, listings/delistings,
-cointegrated pairs, and intraday paths consistent with the daily bars (Brownian bridge)."""
+"""Synthetic equity market (US or China A-share flavour): factor structure, optional momentum,
+listings/delistings, cointegrated pairs, intraday paths consistent with the daily bars (Brownian
+bridge). The A-share flavour adds exchange-style codes, 0.01 CNY ticks, board price limits, ST flags
+and suspension days, so the A-share trading rules can be exercised offline."""
 from __future__ import annotations
 
 import numpy as np
-import polars as pl
 
 from ...config.schema import SyntheticConfig
-from ..calendar import TZ
+from ..calendar import local_day_time_ns, market_tz, session_bar_offsets, session_close_ns
 from ..panel import Panel, freq_minutes, is_intraday
 
 
@@ -16,19 +17,66 @@ def _business_days(start: str, n: int) -> np.ndarray:
     return days
 
 
-def _session_close_ns(days: np.ndarray) -> np.ndarray:
-    s = (pl.Series("d", days.astype("datetime64[ns]")).cast(pl.Datetime("ns"))
-         .dt.offset_by("16h").dt.replace_time_zone(TZ).dt.convert_time_zone("UTC"))
-    return s.dt.epoch("ns").to_numpy()
+def _cn_symbols(n: int, rng) -> np.ndarray:
+    """Board mix roughly like the A-share market: SH/SZ main, ChiNext, STAR, BSE."""
+    pools = [("600", "SH", 0.30), ("000", "SZ", 0.25), ("002", "SZ", 0.12), ("300", "SZ", 0.15),
+             ("688", "SH", 0.13), ("830", "BJ", 0.05)]
+    probs = np.array([p for *_, p in pools])
+    picks = rng.choice(len(pools), size=n, p=probs / probs.sum())
+    counters = {k: 0 for k in range(len(pools))}
+    out = []
+    for k in picks:
+        prefix, ex, _ = pools[k]
+        counters[k] += 1
+        out.append(f"{prefix}{counters[k]:03d}.{ex}")
+    return np.array(out)
 
 
-def _session_open_ns(days: np.ndarray) -> np.ndarray:
-    s = (pl.Series("d", days.astype("datetime64[ns]")).cast(pl.Datetime("ns"))
-         .dt.offset_by("9h30m").dt.replace_time_zone(TZ).dt.convert_time_zone("UTC"))
-    return s.dt.epoch("ns").to_numpy()
+def _apply_cn_rules(fields: dict, symbols: np.ndarray, days: np.ndarray, cfg: SyntheticConfig, rng) -> dict:
+    """Re-walk prices bar by bar with 0.01 ticks and board limits; add ST / suspension / raw fields."""
+    from ...market.cn import _round_half_up_cents, board_of, limit_pcts
+
+    o, h, l, c, v = (fields[k].copy() for k in ("open", "high", "low", "close", "volume"))
+    T, N = c.shape
+    boards = np.array([board_of(x) for x in symbols])
+    is_st = np.zeros((T, N))
+    for j in np.flatnonzero(rng.random(N) < cfg.st_prob):
+        a = int(rng.integers(0, max(1, T - 60)))
+        is_st[a:a + int(rng.integers(60, max(61, T // 3))), j] = 1.0
+    status = np.where(rng.random((T, N)) < cfg.suspend_prob, 0.0, 1.0)
+    dint = days.astype("datetime64[D]").astype(np.int64)
+    k = np.full((T, N), -1)
+    up, dn = limit_pcts(boards[None, :], is_st, dint, k, np.full((1, N), -1))
+    out_o, out_h, out_l, out_c = (np.full((T, N), np.nan) for _ in range(4))
+    pre = np.full((T, N), np.nan)
+    prev = np.full(N, np.nan)
+    for t in range(T):
+        alive = np.isfinite(c[t])
+        ref = np.where(np.isfinite(prev), prev, _round_half_up_cents(c[t]))
+        upx = _round_half_up_cents(ref * (1 + up[t]))
+        dpx = _round_half_up_cents(ref * (1 - dn[t]))
+        ratio_c = c[t] / np.where(np.isfinite(prev), fields["close"][t - 1] if t else c[t], c[t])
+        ratio_o = o[t] / np.where(np.isfinite(prev), fields["close"][t - 1] if t else o[t], o[t])
+        cc = np.clip(_round_half_up_cents(ref * ratio_c), dpx, upx)
+        oo = np.clip(_round_half_up_cents(ref * ratio_o), dpx, upx)
+        hh = np.clip(np.maximum(_round_half_up_cents(ref * h[t] / np.where(np.isfinite(c[t]), c[t], 1) * ratio_c),
+                                np.maximum(oo, cc)), None, upx)
+        ll = np.clip(np.minimum(_round_half_up_cents(ref * l[t] / np.where(np.isfinite(c[t]), c[t], 1) * ratio_c),
+                                np.minimum(oo, cc)), dpx, None)
+        susp = (status[t] == 0) & np.isfinite(prev)
+        cc, oo, hh, ll = (np.where(susp, ref, x) for x in (cc, oo, hh, ll))
+        for arr, val in ((out_o, oo), (out_h, hh), (out_l, ll), (out_c, cc)):
+            arr[t] = np.where(alive, val, np.nan)
+        pre[t] = np.where(alive, prev, np.nan)
+        prev = np.where(alive, out_c[t], prev)
+    v = np.where(status == 0, 0.0, v)
+    nanmask = ~np.isfinite(out_c)
+    return {"open": out_o, "high": out_h, "low": out_l, "close": out_c, "volume": np.where(nanmask, np.nan, v),
+            "open_raw": out_o.copy(), "close_raw": out_c.copy(), "preclose_raw": pre,
+            "is_st": np.where(nanmask, np.nan, is_st), "tradestatus": np.where(nanmask, np.nan, status)}
 
 
-def generate_daily(cfg: SyntheticConfig) -> Panel:
+def generate_daily(cfg: SyntheticConfig, market: str = "us") -> Panel:
     rng = np.random.default_rng(cfg.seed)
     T, N = cfg.n_bars, cfg.n_assets
     dt = 1.0 / 252
@@ -93,8 +141,13 @@ def generate_daily(cfg: SyntheticConfig) -> Panel:
     fields = {"open": open_, "high": high, "low": low, "close": close, "volume": volume}
     for k in fields:
         fields[k] = np.where(alive, fields[k], np.nan)
-    symbols = np.array([f"S{j:04d}" for j in range(N)])
-    return Panel(_session_close_ns(days), symbols, fields, "1d", {"source": "synthetic"})
+    if market == "cn":
+        symbols = _cn_symbols(N, rng)
+        fields = _apply_cn_rules(fields, symbols, days, cfg, rng)
+    else:
+        symbols = np.array([f"S{j:04d}" for j in range(N)])
+    index = session_close_ns(days.astype("datetime64[D]").astype(np.int64), market)
+    return Panel(index, symbols, fields, "1d", {"source": "synthetic", "market": market})
 
 
 def generate_intraday(daily: Panel, freq: str, symbols=None, seed: int = 11) -> Panel:
@@ -104,13 +157,13 @@ def generate_intraday(daily: Panel, freq: str, symbols=None, seed: int = 11) -> 
     rng = np.random.default_rng(seed)
     sub = daily.select(symbols) if symbols is not None else daily
     m = freq_minutes(freq)
-    B = int(np.ceil(390 / m))
+    market = sub.meta.get("market", "us")
+    offsets = session_bar_offsets(m, market)            # bar-end clock times, lunch break respected
+    B = len(offsets)
     D, N = sub.shape
-    days = sub.index.astype("datetime64[ns]").astype("datetime64[D]")
-    # ends within the session: open + (k+1)*m minutes, capped at the close
-    opens = _session_open_ns(days)
-    offs = np.minimum((np.arange(1, B + 1) * m), 390) * 60 * 1_000_000_000
-    index = (opens[:, None] + offs[None, :].astype(np.int64)).ravel()
+    from ..calendar import session_dates
+    days = session_dates(sub.index, market_tz(market))
+    index = local_day_time_ns(days, offsets, market_tz(market)).ravel()
 
     o, c = np.log(sub["open"]), np.log(sub["close"])
     vol_d = np.abs(np.log(sub["high"] / sub["low"])) / 2 + 1e-4
@@ -130,4 +183,11 @@ def generate_intraday(daily: Panel, freq: str, symbols=None, seed: int = 11) -> 
 
     fields = {"open": flat(np.exp(prev)), "high": flat(np.exp(hi)), "low": flat(np.exp(lo)),
               "close": flat(np.exp(path)), "volume": flat(np.round(vol_))}
-    return Panel(index, sub.symbols, fields, freq, {"source": "synthetic"})
+    if market == "cn":
+        from ...market.cn import _round_half_up_cents
+        for k in ("open", "high", "low", "close"):
+            fields[k] = _round_half_up_cents(fields[k])
+        for k in ("is_st", "tradestatus"):
+            if k in sub.fields:
+                fields[k] = flat(np.repeat(np.asarray(sub[k])[:, None, :], B, axis=1))
+    return Panel(index, sub.symbols, fields, freq, {"source": "synthetic", "market": market})

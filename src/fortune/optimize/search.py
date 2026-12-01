@@ -1,8 +1,14 @@
 """Parallel parameter search (grid / random / Optuna) over a shared, pre-loaded Backtester.
 
-Workers are forked *after* the market data and JIT-compiled kernels are loaded in the parent, so they
-share memory copy-on-write and start instantly. Each trial re-validates the full config, so search
-spaces can touch any of strategy / portfolio / execution / universe / backtest parameters.
+Process model
+  * Linux: workers are fork()ed after the data and JIT-compiled kernels are loaded in the parent, so
+    they share memory copy-on-write and start instantly.
+  * Windows / macOS: fork is unavailable (Windows) or unsafe (macOS), so workers are *spawned*; each
+    memory-maps the parent's arrays from .npy files (no copy through pickling) and loads the compiled
+    kernels from numba's on-disk cache. Override with env ``FORTUNE_MP_START=fork|spawn``.
+
+Each trial re-validates the full config, so search spaces can touch any of strategy / portfolio /
+execution / universe / backtest parameters.
 """
 from __future__ import annotations
 
@@ -10,6 +16,9 @@ import logging
 import math
 import multiprocessing as mp
 import os
+import shutil
+import sys
+import tempfile
 import time
 from dataclasses import dataclass, field
 from typing import Any, Callable
@@ -58,10 +67,10 @@ class OptimizationResult:
 
 
 # ---------------------------------------------------------------------------- evaluation
-def _evaluate(number: int, params: dict[str, Any]) -> Trial:
+def _evaluate(number: int, params: dict[str, Any], rows: tuple | None = None) -> Trial:
     bt: Backtester = _STATE["bt"]
     base: Config = _STATE["cfg"]
-    a, b = _STATE["rows"]
+    a, b = rows if rows is not None else _STATE["rows"]
     t0 = time.perf_counter()
     try:
         cfg = config_with(base, params)
@@ -82,41 +91,68 @@ def _n_jobs(n: int) -> int:
     return cpus if n in (-1, 0) else max(1, min(n, cpus))
 
 
-def _worker_init(threads: int) -> None:
-    """Split cores between processes and numba threads (avoid n_jobs x n_cores oversubscription)."""
+def start_method() -> str:
+    m = os.environ.get("FORTUNE_MP_START")
+    if m in ("fork", "spawn"):
+        return m
+    return "fork" if sys.platform.startswith("linux") else "spawn"
+
+
+def _worker_init(threads: int, spawn_state: dict | None = None) -> None:
+    """Split cores between processes and numba threads; spawned workers rebuild the shared state."""
     import numba
 
-    numba.set_num_threads(threads)
+    numba.set_num_threads(max(1, min(threads, numba.config.NUMBA_NUM_THREADS)))
+    if spawn_state is not None:
+        from ..data.bundle import DataBundle
+        cfg = Config.model_validate(spawn_state["cfg"])
+        bundle = DataBundle.from_export(spawn_state["bundle"])
+        _STATE.update(bt=Backtester(cfg, bundle), cfg=cfg, rows=tuple(spawn_state["rows"]),
+                      store_returns=spawn_state["store_returns"])
 
 
 class _Pool:
-    """fork()-based pool: workers inherit the loaded data and compiled kernels copy-on-write.
+    """Process pool for trials (see module docstring for fork vs spawn).
 
-    Python >= 3.12 warns when forking a process that has threads. Here the only threads are idle
-    numba 'workqueue' workers (fork-safe, see fortune/__init__.py) and polars' pool, which the worker
-    code path deliberately never touches (calendar maths is numpy-only, files are read in the parent).
+    Fork mode: Python >= 3.12 warns when forking a process that has threads. The only threads here
+    are idle numba 'workqueue' workers (fork-safe, see fortune/__init__.py) and polars' pool, which
+    the worker code path never touches (calendar maths is numpy-only, files are read in the parent).
     """
 
     def __init__(self, n_jobs: int) -> None:
         import warnings
 
         self.n = n_jobs
-        with warnings.catch_warnings():
-            warnings.filterwarnings("ignore", message=".*use of fork\\(\\) may lead to deadlocks.*",
-                                    category=DeprecationWarning)
-            self.pool = (mp.get_context("fork").Pool(n_jobs, initializer=_worker_init,
-                                                     initargs=(max(1, (os.cpu_count() or 1) // n_jobs),))
-                         if n_jobs > 1 else None)
+        self.pool = None
+        self.tmp: str | None = None
+        if n_jobs <= 1:
+            return
+        threads = max(1, (os.cpu_count() or 1) // n_jobs)
+        method = start_method()
+        if method == "fork":
+            with warnings.catch_warnings():
+                warnings.filterwarnings("ignore", message=".*use of fork\\(\\) may lead to deadlocks.*",
+                                        category=DeprecationWarning)
+                self.pool = mp.get_context("fork").Pool(n_jobs, initializer=_worker_init, initargs=(threads,))
+        else:
+            self.tmp = tempfile.mkdtemp(prefix="fortune_pool_")
+            bt: Backtester = _STATE["bt"]
+            state = {"cfg": _STATE["cfg"].model_dump(), "rows": list(_STATE["rows"]),
+                     "store_returns": _STATE["store_returns"], "bundle": bt.data.export(self.tmp)}
+            self.pool = mp.get_context("spawn").Pool(n_jobs, initializer=_worker_init, initargs=(threads, state))
 
-    def map(self, items: list[tuple[int, dict]]) -> list[Trial]:
+    def map(self, items: list[tuple[int, dict]], rows: tuple | None = None) -> list[Trial]:
+        jobs = [(n, p, rows) for n, p in items]
         if self.pool is None:
-            return [_evaluate(*it) for it in items]
-        return self.pool.map(_evaluate_star, items, chunksize=max(1, len(items) // (self.n * 4)))
+            return [_evaluate(*it) for it in jobs]
+        return self.pool.map(_evaluate_star, jobs, chunksize=max(1, len(jobs) // (self.n * 4)))
 
     def close(self) -> None:
         if self.pool is not None:
             self.pool.close()
             self.pool.join()
+        if self.tmp:
+            shutil.rmtree(self.tmp, ignore_errors=True)
 
 
 # ---------------------------------------------------------------------------- scoring
@@ -182,38 +218,55 @@ def _neighborhood_scores(df: pl.DataFrame, keys: list[str], k: int) -> np.ndarra
 
 
 # ---------------------------------------------------------------------------- main
+class Cancelled(RuntimeError):
+    pass
+
+
+def make_pool(cfg: Config, bt: Backtester) -> "_Pool":
+    """A reusable worker pool bound to (cfg, bt) — e.g. one pool for all walk-forward folds."""
+    _STATE.update(bt=bt, cfg=cfg, rows=(None, None), store_returns=cfg.optimize.store_returns)
+    _evaluate(-1, {})  # warm-up in the parent: JIT compile + feature cache (inherited by forked workers)
+    return _Pool(_n_jobs(cfg.optimize.n_jobs))
+
+
 def optimize(cfg: Config, bt: Backtester | None = None, rows: tuple[int | None, int | None] = (None, None),
-             progress: Callable[[int, int, Trial], None] | None = None) -> OptimizationResult:
+             progress: Callable[[int, int, Trial], None] | None = None, pool: "_Pool | None" = None,
+             should_stop: Callable[[], bool] | None = None) -> OptimizationResult:
     oc = cfg.optimize
     if not oc.space:
         raise ValueError("optimize.space is empty")
     bt = bt or Backtester(cfg)
     objs, dirs = _objectives(oc)
-    _STATE.update(bt=bt, cfg=cfg, rows=rows, store_returns=oc.store_returns)
     t_start = time.perf_counter()
-
-    # warm-up in the parent: JIT compile + feature cache, inherited by forked workers
-    _evaluate(-1, {})
-
-    n_jobs = _n_jobs(oc.n_jobs)
+    own_pool = pool is None
+    if own_pool:
+        pool = make_pool(cfg, bt)
+    _STATE.update(store_returns=oc.store_returns)
+    n_jobs = pool.n
     trials: list[Trial] = []
-    pool = _Pool(n_jobs)
+
+    def check_stop():
+        if should_stop is not None and should_stop():
+            raise Cancelled("optimisation cancelled")
+
     try:
         if oc.method in ("grid", "random"):
             plist = S.grid(oc.space, oc.grid_points) if oc.method == "grid" else S.sample(oc.space, oc.n_trials, oc.seed)
             if oc.method == "grid" and len(plist) > 100_000:
                 log.warning("grid has %d points; consider method=random/optuna", len(plist))
-            batch = max(n_jobs * 8, 32)
+            batch = max(n_jobs * 4, 16)
             for i in range(0, len(plist), batch):
+                check_stop()
                 chunk = [(i + j, p) for j, p in enumerate(plist[i:i + batch])]
-                for t in pool.map(chunk):
+                for t in pool.map(chunk, rows):
                     trials.append(t)
                     if progress:
                         progress(len(trials), len(plist), t)
         else:
-            trials = _optuna(oc, objs, dirs, pool, n_jobs, progress)
+            trials = _optuna(oc, objs, dirs, pool, n_jobs, progress, rows, check_stop)
     finally:
-        pool.close()
+        if own_pool:
+            pool.close()
 
     keys = list(oc.space)
     rows_ = []
@@ -247,7 +300,7 @@ def optimize(cfg: Config, bt: Backtester | None = None, rows: tuple[int | None, 
                               time.perf_counter() - t_start)
 
 
-def _optuna(oc: OptimizeConfig, objs, dirs, pool: _Pool, n_jobs: int, progress) -> list[Trial]:
+def _optuna(oc: OptimizeConfig, objs, dirs, pool: _Pool, n_jobs: int, progress, rows, check_stop) -> list[Trial]:
     try:
         import optuna
     except ImportError as e:  # pragma: no cover
@@ -267,10 +320,11 @@ def _optuna(oc: OptimizeConfig, objs, dirs, pool: _Pool, n_jobs: int, progress) 
     trials: list[Trial] = []
     worst = [(-1e12 if d == "maximize" else 1e12) for d in dirs]
     while len(trials) < oc.n_trials:
+        check_stop()
         k = min(batch, oc.n_trials - len(trials))
         ots = [study.ask() for _ in range(k)]
         items = [(ot.number, S.suggest(ot, oc.space)) for ot in ots]
-        for ot, t in zip(ots, pool.map(items)):
+        for ot, t in zip(ots, pool.map(items, rows)):
             vals = []
             for o, w in zip(objs, worst):
                 v = t.metrics.get(o, float("nan")) if t.ok else float("nan")

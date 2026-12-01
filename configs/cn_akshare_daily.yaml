@@ -1,0 +1,19 @@
+# Real A-share daily data through akshare (Tencent prices + Sina adjustment factors).
+#   1) fortune data fetch -c configs/cn_akshare_daily.yaml          (about 2-4 s per symbol)
+#   2) fortune backtest   -c configs/cn_akshare_daily.yaml
+# Full market: `fortune data cn-symbols --out data/cn` writes data/cn/symbols.csv (incl. delisted)
+# and data/cn/membership.csv; then set data.symbols_file / universe.membership_file to those files.
+base: cn_multi_factor.yaml
+data:
+  source: akshare
+  start: "2016-01-01"
+  symbols_file: configs/cn_symbols_example.txt
+backtest:
+  start: "2017-01-01"
+  benchmark: "000300.SH"     # CSI 300 index (loaded for comparison, never traded)
+universe:
+  exclude_st: false          # akshare has no historical ST flag (baostock does: is_st)
+  min_dollar_volume: 0
+portfolio:
+  long_k: 5
+  max_weight: 0.25

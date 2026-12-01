@@ -33,11 +33,20 @@ def is_intraday(freq: str) -> bool:
     return freq_minutes(freq) < REGULAR_SESSION_MINUTES
 
 
-def bars_per_year(freq: str) -> float:
+def bars_per_year(freq: str, market: str | None = "us") -> float:
+    """Annualisation factor. ``freq`` units: 'd' = one full session, 'w' = 5 sessions."""
+    from ..market.spec import get_market
+
+    spec = get_market(market)
     m = freq_minutes(freq)
     if m >= REGULAR_SESSION_MINUTES:
-        return TRADING_DAYS * REGULAR_SESSION_MINUTES / m
-    return TRADING_DAYS * np.ceil(REGULAR_SESSION_MINUTES / m)
+        return spec.trading_days * REGULAR_SESSION_MINUTES / m
+    per_session = sum(int(np.ceil((b - a) / m)) for a, b in spec.sessions)
+    return spec.trading_days * per_session
+
+
+def panel_bars_per_year(panel: "Panel") -> float:
+    return bars_per_year(panel.freq, panel.meta.get("market", "us"))
 
 
 @dataclass

@@ -95,8 +95,15 @@ class SimBroker(Broker):
     :class:`~fortune.live.runner.LiveRunner` reproduces the vectorised backtest.
     """
 
-    def __init__(self, init_cash: float, ex: ExecutionConfig, bars_per_year: float) -> None:
+    def __init__(self, init_cash: float, ex: ExecutionConfig, bars_per_year: float,
+                 t_plus_one: bool = False, use_limits: bool = False) -> None:
         self.ex = ex
+        self.t_plus_one = t_plus_one
+        self.use_limits = use_limits
+        self.bought_today: dict[str, float] = {}
+        self.day: int | None = None
+        self._tax = 0.0
+        self._fee = 0.0
         self.cash = init_cash
         self.pos: dict[str, float] = {}
         self.last_px: dict[str, float] = {}
@@ -129,9 +136,12 @@ class SimBroker(Broker):
         ex = self.ex
         slip = ex.slippage_bps * 1e-4
         fill = p * (1 + slip) if d > 0 else p * (1 - slip)
-        comm = abs(d) * fill * ex.commission_bps * 1e-4 + abs(d) * ex.commission_per_share
-        comm = max(comm, ex.min_commission)
+        notional = abs(d) * fill
+        comm = notional * ex.commission_bps * 1e-4 + abs(d) * ex.commission_per_share
+        comm = max(comm, ex.min_commission) + notional * self._fee + (notional * self._tax if d < 0 else 0.0)
         self.cash -= d * fill + comm
+        if self.t_plus_one and d > 0:
+            self.bought_today[sym] = self.bought_today.get(sym, 0.0) + d
         q = self.pos.get(sym, 0.0) + d
         if abs(q) < 1e-12:
             self.pos.pop(sym, None)
@@ -139,9 +149,33 @@ class SimBroker(Broker):
             self.pos[sym] = q
         self.fills.append(Fill(ts, sym, d, fill, comm))
 
-    def on_bar(self, ts: int, open_: dict[str, float], close: dict[str, float], volume: dict[str, float],
-               delisted: set[str] = frozenset()) -> Account:
+    def _allowed(self, sym: str, d: float, no_buy: set, no_sell: set) -> float:
+        """Apply limit / suspension blocks, T+1 and lot rules (same order as the backtest kernel)."""
         ex = self.ex
+        if self.use_limits and ((d > 0 and sym in no_buy) or (d < 0 and sym in no_sell)):
+            return 0.0
+        cur = self.pos.get(sym, 0.0)
+        if self.t_plus_one and d < 0 and cur > 0:
+            sellable = cur - self.bought_today.get(sym, 0.0)
+            if sellable <= 0:
+                return 0.0
+            d = max(d, -sellable)
+        return d
+
+    def _round_lots(self, sym: str, d: float) -> float:
+        ex = self.ex
+        if not ex.fractional and d != 0 and (d > 0 or self.pos.get(sym, 0.0) + d != 0):
+            d = math.trunc(d / ex.lot_size) * ex.lot_size
+        return d
+
+    def on_bar(self, ts: int, open_: dict[str, float], close: dict[str, float], volume: dict[str, float],
+               delisted: set[str] = frozenset(), day: int | None = None, no_buy: set = frozenset(),
+               no_sell: set = frozenset(), sell_tax: float = 0.0, both_fee: float = 0.0) -> Account:
+        ex = self.ex
+        self._tax, self._fee = sell_tax, both_fee
+        if day is not None and day != self.day:
+            self.bought_today = {}
+            self.day = day
         # financing for the position held since the previous bar
         if self.n_bars > 0:
             short_val = sum(-q * self.last_px.get(s, 0.0) for s, q in self.pos.items() if q < 0)
@@ -165,13 +199,12 @@ class SimBroker(Broker):
                     desired = w * eq / p
                     if not ex.fractional:
                         desired = math.trunc(desired / ex.lot_size) * ex.lot_size
-                    d = desired - cur
+                    d = self._allowed(sym, desired - cur, no_buy, no_sell)
                     if ex.max_participation and sym in self.prev_volume and _ok(self.prev_volume[sym]):
                         cap = ex.max_participation * self.prev_volume[sym]
                         if abs(d) > cap:
                             d = math.copysign(cap, d)
-                            if not ex.fractional:
-                                d = math.trunc(d / ex.lot_size) * ex.lot_size
+                    d = self._round_lots(sym, d)
                     if d == 0 or abs(d) * p < ex.min_trade_value or abs(d) * p < 1e-9 * eq:
                         continue
                     self._fill(ts, sym, d, p)
@@ -183,7 +216,9 @@ class SimBroker(Broker):
             if o.type == "limit" and o.limit_price is not None:
                 if (o.qty > 0 and p > o.limit_price) or (o.qty < 0 and p < o.limit_price):
                     continue
-            self._fill(ts, o.symbol, o.qty, p)
+            d = self._round_lots(o.symbol, self._allowed(o.symbol, o.qty, no_buy, no_sell))
+            if d:
+                self._fill(ts, o.symbol, d, p)
         self.pending_orders = []
         if ex.close_on_delist:
             for sym in delisted:

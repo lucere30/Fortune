@@ -66,6 +66,45 @@ class Backtester:
         self._universe_cache: dict[str, np.ndarray] = {}
         self._sigma: np.ndarray | None = None
         self._last_valid: np.ndarray | None = None
+        self._constraints: dict[str, tuple[np.ndarray, np.ndarray]] = {}
+        self._day_id: np.ndarray | None = None
+
+    @property
+    def market(self) -> str:
+        return self.data.primary.meta.get("market", "us")
+
+    def market_rules(self, cfg: Config, a: int, b: int) -> tuple:
+        """Arrays for the kernel's market-rule arguments over rows [a, b)."""
+        from ..data.calendar import market_tz, session_dates
+        from ..market import cn as CN
+
+        ex, P = cfg.execution, self.data.primary
+        cn = self.market == "cn"
+        use_limits = ex.price_limits if ex.price_limits is not None else cn
+        t1 = ex.t_plus_one if ex.t_plus_one is not None else cn
+        if self._day_id is None:
+            self._day_id = session_dates(P.index, market_tz(self.market))
+        days = self._day_id[a:b]
+        if cn:
+            tax = CN.sell_tax_rate(days, ex.sell_tax_bps)
+            fee = CN.transfer_fee_rate(days, ex.transfer_fee_bps)
+        else:
+            tax = np.full(len(days), (ex.sell_tax_bps or 0.0) * 1e-4)
+            fee = np.full(len(days), (ex.transfer_fee_bps or 0.0) * 1e-4)
+        if use_limits:
+            if ex.price not in self._constraints:
+                if cn:
+                    self._constraints[ex.price] = CN.trade_constraints(P, ex.price)
+                else:  # generic: only suspended / zero-volume bars are blocked
+                    v = np.asarray(P["volume"], dtype=np.float64) if "volume" in P else np.ones(P.shape)
+                    blocked = np.isfinite(v) & (v <= 0)
+                    self._constraints[ex.price] = (blocked, blocked)
+            nb, ns = self._constraints[ex.price]
+            nb, ns = np.ascontiguousarray(nb[a:b]), np.ascontiguousarray(ns[a:b])
+        else:
+            nb = ns = np.zeros((1, 1), dtype=np.bool_)
+        return (bool(use_limits), nb, ns, bool(t1), np.ascontiguousarray(days, dtype=np.int64),
+                np.ascontiguousarray(tax, dtype=np.float64), np.ascontiguousarray(fee, dtype=np.float64))
 
     # ------------------------------------------------------------------ helpers
     def _universe(self, cfg: Config) -> np.ndarray:
@@ -87,7 +126,7 @@ class Backtester:
         return self._last_valid
 
     def bars_per_year(self, cfg: Config) -> float:
-        return cfg.backtest.bars_per_year or bars_per_year(self.data.primary.freq)
+        return cfg.backtest.bars_per_year or bars_per_year(self.data.primary.freq, self.data.primary.meta.get("market", "us"))
 
     def eval_range(self, cfg: Config) -> tuple[int, int]:
         idx = self.data.primary.index
@@ -129,8 +168,10 @@ class Backtester:
         opens = np.ascontiguousarray(P["open"][sl] if "open" in P else P.close[sl], dtype=np.float64)
         rebs = np.ascontiguousarray(reb[sl])
         tw = np.ascontiguousarray(w[sl])
+        rules = self.market_rules(cfg, a, b)
         if bt.engine == "weights":
-            cost = (ex.slippage_bps + ex.commission_bps) * 1e-4
+            # approximation: proportional costs only (no lots / limits / T+1); taxes averaged per unit traded
+            cost = (ex.slippage_bps + ex.commission_bps) * 1e-4 + 0.5 * float(np.mean(rules[5])) + float(np.mean(rules[6]))
             ret, gross, net, turn = simulate_weights(tw, rebs, opens, close, ex.delay, ex.price == "open", cost,
                                                      ex.allow_short, ex.borrow_bps_annual * 1e-4 / bpy)
             equity = bt.init_cash * np.cumprod(1 + ret)
@@ -157,7 +198,7 @@ class Backtester:
                 ex.slippage_bps, ex.impact_coef, ex.max_participation or 0.0, ex.rebalance_threshold,
                 ex.min_trade_value, ex.fractional, ex.lot_size, ex.allow_short,
                 ex.borrow_bps_annual * 1e-4 / bpy, ex.cash_rate_annual / bpy, ex.margin_rate_annual / bpy,
-                ex.close_on_delist, rec_pos, rec_tr, bt.max_trades if rec_tr else 1)
+                ex.close_on_delist, rec_pos, rec_tr, bt.max_trades if rec_tr else 1, *rules)
             if overflow:
                 msgs.append(f"trade log truncated at backtest.max_trades={bt.max_trades}")
             prev = np.r_[bt.init_cash, equity[:-1]]

@@ -108,12 +108,12 @@ def _json(path: Path, obj: Any) -> None:
         if isinstance(o, np.ndarray):
             return o.tolist()
         return str(o)
-    path.write_text(json.dumps(obj, indent=2, default=default, allow_nan=True))
+    path.write_text(json.dumps(obj, indent=2, default=default, allow_nan=True, ensure_ascii=False), encoding="utf-8")
 
 
 def save_backtest(res, cfg: Config, out: Path | None = None) -> Path:
     out = out or run_dir(cfg, "backtest")
-    (out / "config.yaml").write_text(dump_config(cfg))
+    (out / "config.yaml").write_text(dump_config(cfg), encoding="utf-8")
     _json(out / "metrics.json", {"metrics": res.metrics, "warnings": res.warnings, "meta": {
         k: v for k, v in res.meta.items() if k != "benchmark_returns"}})
     res.equity_frame().write_csv(out / "equity.csv")
@@ -181,7 +181,7 @@ def _heatmap_svg(df: pl.DataFrame, x: str, y: str, z: str) -> str:
 
 def save_optimization(opt, cfg: Config, out: Path | None = None) -> Path:
     out = out or run_dir(cfg, "optimize")
-    (out / "config.yaml").write_text(dump_config(cfg))
+    (out / "config.yaml").write_text(dump_config(cfg), encoding="utf-8")
     opt.table.write_csv(out / "trials.csv")
     _json(out / "best.json", {"best_params": opt.best_params, "best_metrics": opt.best_metrics,
                               "objective": opt.objective, "overfit": opt.overfit, "elapsed_s": opt.elapsed})
@@ -218,7 +218,7 @@ def save_optimization(opt, cfg: Config, out: Path | None = None) -> Path:
 
 def save_walkforward(wf, cfg: Config, out: Path | None = None) -> Path:
     out = out or run_dir(cfg, "walkforward")
-    (out / "config.yaml").write_text(dump_config(cfg))
+    (out / "config.yaml").write_text(dump_config(cfg), encoding="utf-8")
     wf.table().write_csv(out / "folds.csv")
     pl.DataFrame({"ts": wf.oos_index.astype("datetime64[ns]"), "returns": wf.oos_returns}).write_csv(out / "oos_returns.csv")
     _json(out / "summary.json", {"oos_metrics": wf.oos_metrics, "summary": wf.summary})

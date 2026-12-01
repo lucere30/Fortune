@@ -1,0 +1,494 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fortune 量化平台</title>
+<style>
+:root{--bg:#f6f7f9;--panel:#fff;--fg:#1c2330;--muted:#687385;--line:#e3e7ee;--accent:#2563eb;--accent-weak:#e8efff;
+--pos:#0f9d58;--neg:#d93025;--warn-bg:#fff6dd;--warn-fg:#7a5200;--chart1:#2563eb;--chart2:#94a3b8;--chart3:#d93025;--shadow:0 1px 2px rgba(16,24,40,.06)}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1218;--panel:#171b23;--fg:#e6e9ef;--muted:#9aa4b2;--line:#2a303b;--accent:#6ea0ff;
+--accent-weak:#1c2a45;--pos:#3ccf7f;--neg:#ff6b61;--warn-bg:#3a2f12;--warn-fg:#f5d48b;--chart1:#6ea0ff;--chart2:#64748b;--chart3:#ff6b61;--shadow:none}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.55 "PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif}
+header{display:flex;align-items:center;gap:10px;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5;flex-wrap:wrap}
+header .logo{font-weight:700;font-size:16px;margin-right:6px}
+header .sp{flex:1}
+nav{display:flex;gap:2px;padding:0 16px;background:var(--panel);border-bottom:1px solid var(--line);overflow-x:auto}
+nav button{border:0;background:none;padding:10px 14px;color:var(--muted);cursor:pointer;font:inherit;border-bottom:2px solid transparent;white-space:nowrap}
+nav button.on{color:var(--accent);border-bottom-color:var(--accent);font-weight:600}
+main{display:grid;grid-template-columns:minmax(320px,430px) 1fr;gap:14px;padding:14px 16px;max-width:1600px;margin:0 auto}
+@media (max-width:900px){main{grid-template-columns:1fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);margin-bottom:12px}
+.card>h3{margin:0;padding:10px 14px;font-size:14px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px;cursor:pointer;user-select:none}
+.card>h3 .chev{margin-left:auto;color:var(--muted);font-size:12px}
+.card.closed>.body{display:none}
+.body{padding:10px 14px}
+.row{display:grid;grid-template-columns:130px 1fr;gap:8px;align-items:center;margin:6px 0}
+.row label{color:var(--muted);font-size:13px}
+.row .hint{grid-column:2;color:var(--muted);font-size:12px;margin-top:-4px}
+input,select,textarea{width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--fg);font:inherit}
+textarea{min-height:64px;font-family:ui-monospace,Consolas,monospace;font-size:12px}
+input[type=checkbox]{width:auto}
+.btn{border:1px solid var(--line);background:var(--panel);color:var(--fg);padding:6px 12px;border-radius:7px;cursor:pointer;font:inherit;white-space:nowrap}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+.btn.danger{color:var(--neg)}
+.btn:disabled{opacity:.5;cursor:default}
+.btns{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.muted{color:var(--muted)}.small{font-size:12px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px}
+.kpi{background:var(--bg);border-radius:8px;padding:8px 10px}
+.kpi span{color:var(--muted);font-size:12px}.kpi b{display:block;font-size:17px;font-variant-numeric:tabular-nums}
+.pos{color:var(--pos)}.neg{color:var(--neg)}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;font-size:13px}
+th,td{padding:5px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+th{color:var(--muted);font-weight:500}
+.tablewrap{overflow-x:auto;max-height:420px;overflow-y:auto}
+.progress{height:6px;background:var(--line);border-radius:4px;overflow:hidden;margin:8px 0}
+.progress>div{height:100%;background:var(--accent);transition:width .3s}
+.log{font-family:ui-monospace,Consolas,monospace;font-size:12px;color:var(--muted);max-height:120px;overflow:auto;white-space:pre-wrap}
+.warn{background:var(--warn-bg);color:var(--warn-fg);border-radius:8px;padding:8px 12px;margin:8px 0;font-size:13px}
+.err{color:var(--neg);font-size:13px;margin:6px 0}
+.chart{position:relative}
+.chart svg{width:100%;height:auto;display:block}
+.tip{position:absolute;pointer-events:none;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:4px 8px;font-size:12px;box-shadow:var(--shadow);white-space:nowrap;display:none}
+.legend{display:flex;gap:14px;font-size:12px;color:var(--muted);margin:4px 0}
+.legend i{display:inline-block;width:10px;height:3px;margin-right:5px;vertical-align:middle}
+.factor-row{display:grid;grid-template-columns:1fr 70px 1fr 28px;gap:6px;margin:4px 0}
+.space-row{display:grid;grid-template-columns:22px 1fr 70px 70px 60px;gap:6px;align-items:center;margin:3px 0;font-size:13px}
+.pill{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;background:var(--accent-weak);color:var(--accent)}
+.state-running{color:var(--accent)}.state-done{color:var(--pos)}.state-error{color:var(--neg)}
+.empty{color:var(--muted);text-align:center;padding:40px 10px}
+a{color:var(--accent)}
+details summary{cursor:pointer;color:var(--muted);font-size:13px;margin:6px 0}
+</style>
+</head>
+<body>
+<header>
+  <span class="logo">📈 Fortune 量化平台</span>
+  <select id="preset" style="width:auto;max-width:320px" title="载入预设配置"></select>
+  <span class="pill" id="marketPill"></span>
+  <span class="sp"></span>
+  <button class="btn" id="btnImport">导入 YAML</button>
+  <button class="btn" id="btnExport">导出 YAML</button>
+  <button class="btn" id="btnSave">保存配置</button>
+  <button class="btn danger" id="btnQuit">退出程序</button>
+  <input type="file" id="fileImport" accept=".yaml,.yml" style="display:none">
+</header>
+<nav id="tabs"></nav>
+<main>
+  <section id="left"></section>
+  <section id="right"></section>
+</main>
+<script>
+"use strict";
+const TOKEN = "__FORTUNE_TOKEN__";
+// ------------------------------------------------------------------ labels (中文)
+const ZH = {
+  // data
+  market:"市场", source:"数据来源", freq:"K线周期", extra_freqs:"附加周期", extra_symbols:"附加周期标的", symbols:"标的列表",
+  symbols_file:"标的文件", start:"开始日期", end:"结束日期", fields:"字段", dtype:"数值精度", session:"交易时段", csv_path:"CSV 文件路径",
+  alpaca_feed:"Alpaca 数据源", adjustment:"复权方式", root:"数据目录", cache_dir:"缓存目录", use_cache:"使用缓存", synthetic:"合成数据参数",
+  n_assets:"标的数量", n_bars:"K线数量", seed:"随机种子", annual_drift:"年化漂移", annual_vol:"年化波动", n_factors:"公共因子数",
+  factor_vol:"因子波动", momentum_strength:"动量强度", listing_prob:"上市比例", delisting_prob:"退市比例", minute_bars_per_day:"日内K线数",
+  cointegrated_pairs:"协整配对数", st_prob:"ST 比例", suspend_prob:"停牌概率",
+  // universe
+  membership_file:"历史成分文件", min_price:"最低价格", max_price:"最高价格", min_dollar_volume:"最低成交额", dollar_volume_window:"成交额窗口",
+  min_history:"最少上市K线数", top_n_liquid:"流动性前N名", warn_survivorship:"幸存者偏差提示", exclude_st:"剔除 ST 股",
+  // portfolio
+  scheme:"选股/配权方式", long_k:"做多数量", short_k:"做空数量", quantile:"分位比例", long_only:"只做多", weighting:"权重方式",
+  vol_lookback:"波动率窗口", gross_leverage:"总杠杆", long_gross:"多头总仓位", short_gross:"空头总仓位", net_exposure:"目标净敞口",
+  max_weight:"单票上限", normalize_passthrough:"超杠杆时等比缩放", vol_target:"组合波动率目标", vol_target_lookback:"波动率目标窗口",
+  vol_target_max_leverage:"波动率目标最大杠杆", rebalance:"调仓频率", rebalance_offset:"调仓偏移", smoothing_halflife:"权重平滑半衰期",
+  // execution
+  price:"成交价格", delay:"成交延迟(根)", commission_bps:"佣金(基点)", commission_per_share:"每股佣金", min_commission:"最低佣金",
+  slippage_bps:"滑点(基点)", impact_coef:"冲击成本系数", max_participation:"成交量占比上限", rebalance_threshold:"调仓阈值",
+  min_trade_value:"最小成交金额", fractional:"允许零股", lot_size:"每手股数", allow_short:"允许做空", borrow_bps_annual:"融券费(年化基点)",
+  cash_rate_annual:"现金利率", margin_rate_annual:"融资利率", close_on_delist:"退市强制平仓", t_plus_one:"T+1", price_limits:"涨跌停限制",
+  sell_tax_bps:"卖出税(基点)", transfer_fee_bps:"过户费(基点)",
+  // backtest
+  init_cash:"初始资金", engine:"回测引擎", bars_per_year:"年化系数", risk_free:"无风险利率", benchmark:"基准标的",
+  record_positions:"记录持仓", record_trades:"记录成交", max_trades:"成交记录上限",
+  // optimize
+  method:"优化方法", objective:"优化目标", direction:"方向", constraints:"约束条件", n_trials:"试验次数", grid_points:"网格点数",
+  n_jobs:"并行进程数", sampler:"Optuna 采样器", batch_size:"批大小", select:"选参方式", neighborhood_k:"邻域大小",
+  store_returns:"保存收益序列", pbo_splits:"PBO 切分数", top_n_report:"报告显示前N名",
+  // walk forward
+  train_bars:"训练窗口(根)", test_bars:"测试窗口(根)", step_bars:"滚动步长(根)", anchored:"扩展窗口", min_folds:"最少折数",
+  // paper
+  broker:"券商", feed:"行情", lookback_bars:"历史窗口(根)", poll_seconds:"轮询间隔(秒)", replay_start:"回放开始", replay_end:"回放结束",
+  replay_pace_seconds:"回放节奏(秒/根)", allow_live:"允许实盘", order_type:"订单类型", limit_offset_bps:"限价偏移(基点)",
+  time_in_force:"有效期", state_dir:"状态目录", max_order_value:"单笔金额上限", dry_run:"只打印不下单",
+  // strategy params (common)
+  fast:"快线周期", slow:"慢线周期", ma_type:"均线类型", band:"缓冲带", sizing:"仓位方式", asset_vol_target:"单资产波动目标",
+  entry_window:"突破周期", exit_window:"离场周期", atr_window:"ATR 周期", stop_atr:"ATR 止损倍数", window:"周期", lower:"超卖线",
+  upper:"超买线", exit_level:"离场线", max_hold:"最长持有", trend_filter:"趋势过滤周期", factors:"因子组合", transform:"标准化方式",
+  winsor:"去极值(σ)", smoothing_span:"打分平滑", min_coverage:"最低覆盖率", pairs:"指定配对", hedge_window:"对冲比窗口",
+  z_window:"Z 分数窗口", entry_z:"开仓 Z", exit_z:"平仓 Z", stop_z:"止损 Z", gross_per_pair:"每对仓位", formation_window:"选对窗口",
+  reselect_every:"重新选对间隔", max_pairs:"最多配对数", min_corr:"最低相关性", candidate_pool:"候选池大小",
+  features:"特征", feature_transform:"特征标准化", horizon:"预测周期", label:"标签", train_window:"训练窗口", retrain_every:"重训间隔",
+  embargo:"隔离期", model:"模型", model_params:"模型参数", ridge_alpha:"岭回归 α", max_train_samples:"最大训练样本",
+  min_train_samples:"最少训练样本", daily_freq:"日线周期", select_factors:"选股因子", top_k:"持仓数量", daily_lag:"日线滞后",
+  timing_window:"择时均线周期", timing_band:"择时缓冲", flatten_at_close:"收盘前清仓",
+};
+const HINT = {
+  market:"A股会自动启用 T+1、涨跌停、印花税、过户费、100 股整手、禁止做空", source:"synthetic=合成数据（离线可用）",
+  freq:"如 1d、1h、30m、5m、1m", symbols:"每行一个代码；A股如 600519.SH / 000001.SZ",
+  membership_file:"symbol,start,end 格式；提供后可消除幸存者偏差", rebalance:"整数=每 N 根K线；W/M/Q=每周/月/季末",
+  delay:"信号所在K线之后第几根成交，1=下一根", rebalance_threshold:"只过滤小幅加减仓，开仓和清仓总会执行",
+  vol_target:"留空=关闭，如 0.12=年化 12%", commission_bps:"1 基点=0.01%，A股万2.5 即 2.5",
+  t_plus_one:"留空=按市场默认", price_limits:"留空=按市场默认（A股开启）", sell_tax_bps:"留空=按市场默认（A股印花税按日期）",
+  transfer_fee_bps:"留空=按市场默认（A股过户费按日期）", engine:"shares=精确股数记账；weights=快速近似",
+  select:"neighborhood=选邻域平均最优，更稳健", replay_pace_seconds:"大于 0 时可在界面上看回放逐根推进",
+  dry_run:"只记录将要发出的订单，不真正下单", lookback_bars:"每根K线计算信号使用的历史长度",
+};
+const OPT = {source:{synthetic:"合成数据", parquet:"本地 Parquet", yfinance:"yfinance（美股）", alpaca:"Alpaca（美股）", csv:"CSV 文件",
+  akshare:"akshare（A股）", baostock:"baostock（A股）"}, market:{us:"美股", cn:"A股"},
+  scheme:{passthrough:"直接使用策略权重", top_k:"按打分选前 N", quantile:"按分位选股", rank:"按排名加权", zscore:"按 Z 分数加权"},
+  weighting:{equal:"等权", score:"按打分", inverse_vol:"波动率倒数"}, price:{open:"开盘价", close:"收盘价"},
+  engine:{shares:"精确（股数）", weights:"快速（权重）"}, method:{grid:"网格搜索", random:"随机搜索", optuna:"Optuna 贝叶斯"},
+  select:{best:"最优单点", neighborhood:"邻域稳健"}, broker:{sim:"本地模拟撮合", alpaca:"Alpaca"},
+  feed:{replay:"历史回放", alpaca:"Alpaca 实时", akshare:"akshare 实时", baostock:"baostock 实时"}};
+const METRIC = {total_return:"总收益", cagr:"年化收益", ann_vol:"年化波动", sharpe:"夏普比率", sortino:"索提诺比率", max_drawdown:"最大回撤",
+  max_dd_bars:"最长回撤(根)", calmar:"卡玛比率", skew:"偏度", kurtosis:"峰度", hit_rate:"胜率", best_bar:"单根最佳", worst_bar:"单根最差",
+  avg_gross:"平均总仓位", avg_net:"平均净仓位", ann_turnover:"年化换手(倍)", ann_cost:"年化成本", n_bars:"K线数", n_trades:"成交笔数",
+  final_equity:"期末资金", beta:"贝塔", alpha_ann:"年化阿尔法", tracking_error:"跟踪误差", info_ratio:"信息比率", corr:"相关系数",
+  mean_is_sharpe:"样本内平均夏普", mean_oos_sharpe:"样本外平均夏普", walk_forward_efficiency:"滚动效率(WFE)",
+  share_positive_oos_folds:"样本外盈利折占比", n_folds:"折数"};
+const PCT = new Set(["total_return","cagr","ann_vol","max_drawdown","hit_rate","best_bar","worst_bar","ann_cost","alpha_ann","tracking_error","share_positive_oos_folds","weight"]);
+const KEY_METRICS = ["total_return","cagr","sharpe","sortino","max_drawdown","calmar","ann_vol","avg_gross","ann_turnover","ann_cost","n_trades","final_equity","beta","alpha_ann","info_ratio"];
+
+// ------------------------------------------------------------------ state
+let META = null, CFG = null, PAGE = "backtest";
+const JOBS = {};            // page -> job id last run there
+let paperTimer = null;
+const PAGES = [["backtest","策略回测"],["optimize","参数优化"],["walkforward","滚动验证"],["factor","因子分析"],["paper","模拟盘"],["data","数据下载"],["jobs","任务记录"]];
+
+// ------------------------------------------------------------------ helpers
+function h(tag, attrs, ...kids){const e=document.createElement(tag);for(const[k,v]of Object.entries(attrs||{})){if(v==null||v===false)continue;
+  if(k==="class")e.className=v;else if(k.startsWith("on"))e.addEventListener(k.slice(2),v);else if(k==="html")e.innerHTML=v;else e.setAttribute(k,v===true?"":v);}
+  for(const c of kids.flat()){if(c==null||c===false)continue;e.append(c instanceof Node?c:document.createTextNode(String(c)));}return e;}
+async function api(path, body){const r=await fetch(path,{method:body===undefined?"GET":"POST",headers:{"X-Fortune-Token":TOKEN,"Content-Type":"application/json"},
+  body:body===undefined?undefined:JSON.stringify(body)});const j=await r.json().catch(()=>({error:"bad response"}));if(!r.ok&&!j.errors)throw new Error(j.error||r.status);return j;}
+function clone(x){return JSON.parse(JSON.stringify(x));}
+function getPath(o,p){return p.split(".").reduce((a,k)=>a==null?undefined:a[k],o);}
+function setPath(o,p,v){const ks=p.split(".");let n=o;for(const k of ks.slice(0,-1)){if(n[k]==null||typeof n[k]!=="object")n[k]={};n=n[k];}n[ks[ks.length-1]]=v;save();}
+function fmt(k,v){if(v==null||(typeof v==="number"&&!isFinite(v)))return"—";if(typeof v!=="number")return String(v);
+  if(PCT.has(k))return(v*100).toFixed(2)+"%";if(k==="final_equity"||Math.abs(v)>=1e5)return v.toLocaleString(undefined,{maximumFractionDigits:0});
+  if(Number.isInteger(v)&&Math.abs(v)<1e15&&!["sharpe","sortino","calmar","beta"].includes(k))return v.toLocaleString();return v.toFixed(3);}
+function sign(k,v){if(typeof v!=="number")return"";if(["max_drawdown","ann_vol","ann_cost","ann_turnover","n_trades","n_bars"].includes(k))return"";return v>0?"pos":v<0?"neg":"";}
+function save(){try{localStorage.setItem("fortune.cfg",JSON.stringify(CFG));}catch(e){}}
+function resolveRef(schema,node){while(node&&node.$ref){const name=node.$ref.split("/").pop();node=schema.$defs[name];}return node;}
+function label(k){return ZH[k]||k;}
+function toast(msg,err){const t=h("div",{class:err?"err":"muted small",style:"position:fixed;right:16px;bottom:16px;background:var(--panel);border:1px solid var(--line);padding:8px 12px;border-radius:8px;z-index:9"},msg);document.body.append(t);setTimeout(()=>t.remove(),err?6000:2500);}
+
+// ------------------------------------------------------------------ schema-driven form
+function fieldInput(schema, prop, path, root){
+  prop = resolveRef(root, prop);
+  let nullable=false, inner=prop;
+  if(prop.anyOf){const non=prop.anyOf.map(x=>resolveRef(root,x)).filter(x=>x.type!=="null");nullable=non.length<prop.anyOf.length;inner=non[0]||{};
+    if(non.length>1&&non.some(x=>x.type==="array"))inner={type:"json"};}
+  const val=getPath(CFG,path), key=path.split(".").pop();
+  const enumVals=inner.enum||(inner.const!==undefined?[inner.const]:null);
+  if(enumVals){const s=h("select",{onchange:e=>{setPath(CFG,path,e.target.value===""?null:e.target.value);onFieldChange(path);}},
+      nullable?h("option",{value:""},"（默认/自动）"):null,
+      enumVals.map(v=>h("option",{value:v,selected:val===v},(OPT[key]&&OPT[key][v])||v)));return s;}
+  if(inner.type==="boolean"){if(nullable){return h("select",{onchange:e=>{const v=e.target.value;setPath(CFG,path,v===""?null:v==="true");}},
+      h("option",{value:"",selected:val==null},"（按市场默认）"),h("option",{value:"true",selected:val===true},"开启"),h("option",{value:"false",selected:val===false},"关闭"));}
+    return h("input",{type:"checkbox",checked:!!val,onchange:e=>{setPath(CFG,path,e.target.checked);onFieldChange(path);}});}
+  if(inner.type==="integer"||inner.type==="number"){return h("input",{type:"number",step:inner.type==="integer"?1:"any",value:val??"",
+      min:inner.minimum??inner.exclusiveMinimum,max:inner.maximum??inner.exclusiveMaximum,placeholder:nullable?"留空=关闭/默认":"",
+      onchange:e=>{const t=e.target.value.trim();setPath(CFG,path,t===""?(nullable?null:0):(inner.type==="integer"?parseInt(t):parseFloat(t)));}});}
+  if(inner.type==="array"&&resolveRef(root,inner.items||{}).type==="string"){
+    return h("textarea",{rows:3,placeholder:"每行一个",onchange:e=>{const a=e.target.value.split(/[\n,]+/).map(s=>s.trim()).filter(Boolean);setPath(CFG,path,a.length||!nullable?a:null);}},(val||[]).join("\n"));}
+  if(inner.type==="string"||!inner.type&&typeof val==="string"){return h("input",{type:"text",value:val??"",placeholder:nullable?"留空=默认":"",
+      onchange:e=>{const t=e.target.value.trim();setPath(CFG,path,t===""&&nullable?null:t);}});}
+  // anything structured -> JSON
+  const ta=h("textarea",{rows:4,onchange:e=>{try{const v=e.target.value.trim()===""?null:JSON.parse(e.target.value);setPath(CFG,path,v);ta.style.borderColor="";}catch(err){ta.style.borderColor="var(--neg)";}}},
+    val==null?"":JSON.stringify(val,null,1));return ta;}
+
+function formRows(sectionSchema, root, prefix, skip=[], only=null){
+  const props=sectionSchema.properties||{};const rows=[];
+  for(const[k,p]of Object.entries(props)){if(skip.includes(k))continue;if(only&&!only.includes(k))continue;
+    const path=prefix?prefix+"."+k:k;const r=resolveRef(root,p);
+    if(r&&r.type==="object"&&r.properties&&k!=="params"){rows.push(h("details",{},h("summary",{},label(k)),formRows(r,root,path)));continue;}
+    const desc=HINT[k]||(p.description||r.description||"");
+    rows.push(h("div",{class:"row"},h("label",{title:k},label(k)),fieldInput(r,p,path,root),desc?h("div",{class:"hint"},desc):null));}
+  return rows;}
+
+function card(title, body, opts={}){const c=h("div",{class:"card"+(opts.closed?" closed":"")});
+  c.append(h("h3",{onclick:()=>c.classList.toggle("closed")},title,opts.badge?h("span",{class:"pill"},opts.badge):null,h("span",{class:"chev"},"▾")),h("div",{class:"body"},body));return c;}
+
+function sectionSchema(name){return resolveRef(META.schema,META.schema.properties[name]);}
+
+// ------------------------------------------------------------------ strategy editor
+function factorEditor(path){
+  const list=getPath(CFG,path)||[];const wrap=h("div");
+  const redraw=()=>{wrap.replaceWith(factorEditor(path));};
+  list.forEach((f,i)=>{wrap.append(h("div",{class:"factor-row"},
+    h("select",{onchange:e=>{list[i].name=e.target.value;setPath(CFG,path,list);}},META.features.map(n=>h("option",{value:n,selected:f.name===n},n))),
+    h("input",{type:"number",step:"any",value:f.weight??1,title:"权重",onchange:e=>{list[i].weight=parseFloat(e.target.value);setPath(CFG,path,list);}}),
+    h("input",{type:"text",value:JSON.stringify(f.params||{}),title:"参数（JSON），如 {\"lookback\":120}",onchange:e=>{try{list[i].params=JSON.parse(e.target.value||"{}");setPath(CFG,path,list);e.target.style.borderColor="";}catch(_){e.target.style.borderColor="var(--neg)";}}}),
+    h("button",{class:"btn",title:"删除",onclick:()=>{list.splice(i,1);setPath(CFG,path,list);redraw();}},"×")));});
+  wrap.append(h("button",{class:"btn small",onclick:()=>{list.push({name:"momentum",weight:1,params:{}});setPath(CFG,path,list);redraw();}},"＋ 添加因子"));
+  return wrap;}
+
+function strategyCard(){
+  const names=Object.keys(META.strategies);const cur=CFG.strategy.name;const st=META.strategies[cur];
+  const body=[h("div",{class:"row"},h("label",{},"策略"),h("select",{onchange:e=>{const n=e.target.value;CFG.strategy={name:n,params:clone(META.strategies[n].defaults)};
+      if(META.strategies[n].output==="score"&&CFG.portfolio.scheme==="passthrough")CFG.portfolio.scheme="top_k";
+      if(META.strategies[n].output==="weights")CFG.portfolio.scheme="passthrough";save();render();}},
+    names.map(n=>h("option",{value:n,selected:n===cur},n+"  —  "+(STRAT_ZH[n]||"")))))];
+  if(st){body.push(h("div",{class:"hint muted small",style:"margin:-2px 0 6px 138px"},(STRAT_ZH_DESC[cur]||st.description)+(st.output==="score"?"（输出打分，由「组合构建」选股配权）":"（直接输出目标权重）")));
+    const sch=st.schema;const params=CFG.strategy.params=Object.assign(clone(st.defaults),CFG.strategy.params||{});
+    for(const[k,p]of Object.entries(sch.properties||{})){const path="strategy.params."+k;
+      if(["factors","select_factors","features"].includes(k)){body.push(h("div",{class:"row"},h("label",{},label(k)),factorEditor(path)));continue;}
+      const desc=HINT[k]||p.description||"";
+      body.push(h("div",{class:"row"},h("label",{title:k},label(k)),fieldInput(p,p,path,sch),desc?h("div",{class:"hint"},desc):null));}}
+  return card("策略",body);}
+const STRAT_ZH={ma_cross:"均线交叉趋势",donchian:"通道突破",rsi_reversion:"RSI 均值回归",multi_factor:"多因子选股",pairs:"配对套利",ml_signal:"机器学习信号",daily_select_intraday:"日线选股+日内择时"};
+const STRAT_ZH_DESC={ma_cross:"快慢均线交叉，带缓冲带与波动率仓位",donchian:"突破 N 日高点做多（可做空），通道或 ATR 跟踪止损离场",
+  rsi_reversion:"RSI 超卖买入、超买卖出，可加趋势过滤和最长持有期",multi_factor:"多个因子截面标准化后加权合成打分",
+  pairs:"价差 Z 分数均值回归，可指定配对或按相关性自动选对",ml_signal:"用因子特征训练模型预测未来收益，滚动重训且做清洗隔离防未来函数",
+  daily_select_intraday:"日线因子选股，日内K线站上均线才持有"};
+
+// ------------------------------------------------------------------ search space editor
+function spaceCandidates(){
+  const out=[];const st=META.strategies[CFG.strategy.name];
+  for(const[k,p0]of Object.entries(st.schema.properties||{})){const p=resolveRef(st.schema,p0);let inner=p;
+    if(p.anyOf){inner=p.anyOf.map(x=>resolveRef(st.schema,x)).find(x=>x.type!=="null")||{};}
+    if(["integer","number","boolean"].includes(inner.type)||inner.enum)out.push(["strategy.params."+k,inner]);}
+  const portS=sectionSchema("portfolio"), exS=sectionSchema("execution");
+  for(const k of["long_k","short_k","quantile","max_weight","gross_leverage","smoothing_halflife","vol_lookback"])out.push(["portfolio."+k,resolveRef(META.schema,portS.properties[k])]);
+  out.push(["portfolio.rebalance",{type:"string",enum:["1","5","W","M","Q"]}]);
+  for(const k of["rebalance_threshold","slippage_bps"])out.push(["execution."+k,resolveRef(META.schema,exS.properties[k])]);
+  return out;}
+function spaceEditor(){
+  const space=CFG.optimize.space=CFG.optimize.space||{};const wrap=h("div");
+  wrap.append(h("div",{class:"space-row muted small"},h("span"),h("span",{},"参数"),h("span",{},"下限 / 选项"),h("span",{},"上限"),h("span",{},"步长")));
+  for(const[path,sch]of spaceCandidates()){const on=!!space[path];const key=path.split(".").pop();const cur=getPath(CFG,path);
+    const isCat=!!sch.enum||sch.type==="boolean";const spec=space[path]||(isCat?{type:"categorical",choices:sch.enum||[false,true]}:
+      {type:sch.type==="integer"?"int":"float",low:typeof cur==="number"?Math.max(sch.minimum??-Infinity,cur*0.5):(sch.minimum??0),high:typeof cur==="number"?cur*2||1:1,step:sch.type==="integer"?1:null});
+    const upd=()=>{if(chk.checked)space[path]=spec;else delete space[path];save();};
+    const chk=h("input",{type:"checkbox",checked:on,onchange:upd});
+    let cells;
+    if(isCat){cells=[h("input",{type:"text",value:(spec.choices||[]).join(","),title:"逗号分隔",onchange:e=>{spec.choices=e.target.value.split(",").map(s=>s.trim()).filter(Boolean).map(v=>v==="true"?true:v==="false"?false:(isNaN(+v)?v:+v));upd();}}),h("span"),h("span")];}
+    else{const num=(f,ph)=>h("input",{type:"number",step:"any",value:spec[f]??"",placeholder:ph,onchange:e=>{const t=e.target.value.trim();spec[f]=t===""?null:(spec.type==="int"?parseInt(t):parseFloat(t));upd();}});
+      cells=[num("low"),num("high"),num("step","可空")];}
+    wrap.append(h("div",{class:"space-row"},chk,h("span",{title:path},(path.startsWith("strategy")?"":"〔"+(path.startsWith("portfolio")?"组合":"执行")+"〕")+label(key)),...cells));}
+  const n=Object.keys(space).length;wrap.append(h("div",{class:"muted small",style:"margin-top:6px"},n?`已选 ${n} 个参数`:"勾选要优化的参数"));
+  return wrap;}
+
+// ------------------------------------------------------------------ left column per page
+function commonCards(){
+  const dS=sectionSchema("data");
+  return [card("市场与数据",formRows(dS,META.schema,"data",["synthetic","fields","dtype","root","cache_dir","alpaca_feed","adjustment","csv_path","session","use_cache","extra_symbols"]).concat([
+      h("details",{},h("summary",{},"合成数据参数"),formRows(resolveRef(META.schema,dS.properties.synthetic),META.schema,"data.synthetic")),
+      h("details",{},h("summary",{},"高级"),formRows(dS,META.schema,"data",[],["extra_symbols","csv_path","alpaca_feed","adjustment","session","dtype","use_cache","root","cache_dir"]))])),
+    strategyCard(),
+    card("组合构建",formRows(sectionSchema("portfolio"),META.schema,"portfolio"),{closed:true}),
+    card("交易执行与成本",formRows(sectionSchema("execution"),META.schema,"execution"),{closed:true,badge:CFG.data.market==="cn"?"A股规则":null}),
+    card("股票池",formRows(sectionSchema("universe"),META.schema,"universe"),{closed:true}),
+    card("回测设置",formRows(sectionSchema("backtest"),META.schema,"backtest"),{closed:true})];}
+
+function runButton(kind,text,extra){return h("button",{class:"btn primary",onclick:()=>submit(kind,extra?extra():{})},text);}
+
+function renderLeft(){
+  const L=document.getElementById("left");L.innerHTML="";
+  if(PAGE==="jobs"){L.append(card("说明",[h("p",{class:"muted"},"右侧列出本次运行以来的所有任务，点击可查看结果。报告文件保存在 runs 目录。")]));return;}
+  if(PAGE==="data"){L.append(card("下载行情数据",[...formRows(sectionSchema("data"),META.schema,"data",[],["market","source","freq","extra_freqs","symbols","symbols_file","start","end","extra_symbols","alpaca_feed","adjustment"]),
+      h("div",{class:"btns",style:"margin-top:8px"},runButton("fetch","开始下载")),
+      h("p",{class:"muted small"},"美股：yfinance（免费，日线）/ Alpaca（需密钥，含分钟线）。A股：akshare（腾讯行情 + 新浪复权因子）/ baostock（含 ST、停牌标记）。下载后把「数据来源」设为相同来源即可回测。全A股代码表（含退市股）可在命令行运行 fortune data cn-symbols 生成。")]));return;}
+  const top=[];
+  if(PAGE==="backtest")top.push(h("div",{class:"btns",style:"margin-bottom:12px"},runButton("backtest","▶ 运行回测")));
+  if(PAGE==="factor")top.push(h("div",{class:"btns",style:"margin-bottom:12px"},runButton("factor","▶ 因子分析",()=>({_horizons:[1,5,21],_quantiles:5})),h("span",{class:"muted small"},"对策略输出做 IC / 分层收益检验")));
+  if(PAGE==="optimize"||PAGE==="walkforward"){
+    const oS=sectionSchema("optimize");
+    top.push(h("div",{class:"btns",style:"margin-bottom:12px"},PAGE==="optimize"?runButton("optimize","▶ 开始优化"):runButton("walkforward","▶ 开始滚动验证")));
+    top.push(card("搜索空间",[spaceEditor()]));
+    top.push(card("优化设置",formRows(oS,META.schema,"optimize",["space","constraints"]).concat([h("div",{class:"row"},h("label",{},label("constraints")),fieldInput({},oS.properties.constraints,"optimize.constraints",META.schema),h("div",{class:"hint"},"如 {\"max_drawdown\":{\"max\":0.3}}"))])));
+    if(PAGE==="walkforward")top.push(card("滚动窗口",formRows(sectionSchema("walk_forward"),META.schema,"walk_forward")));}
+  if(PAGE==="paper"){
+    top.push(h("div",{class:"btns",style:"margin-bottom:12px"},runButton("paper","▶ 启动模拟盘"),h("button",{class:"btn danger",onclick:()=>{const id=JOBS.paper;if(id)api(`/api/jobs/${id}/stop`,{}).then(()=>toast("已发送停止指令"));}},"■ 停止")));
+    top.push(card("模拟盘设置",formRows(sectionSchema("paper"),META.schema,"paper",["alpaca_paper_url","alpaca_live_url","alpaca_data_url","state_dir","allow_live"]).concat([
+      h("p",{class:"muted small"},"「历史回放」用已有数据逐根模拟，可验证与回测一致；实时行情：美股用 Alpaca，A股用 akshare/baostock（A股仅支持本地模拟撮合）。")])));
+    top.push(card("Alpaca 密钥",[h("p",{class:"muted small"},META.alpaca_keys?"✅ 已检测到环境变量中的 Alpaca 密钥。":"未检测到 Alpaca 密钥。可设置环境变量 ALPACA_API_KEY_ID / ALPACA_API_SECRET_KEY，或在下方输入（只保存在本次运行的内存中，不写入磁盘）。"),
+      h("input",{id:"akid",type:"password",placeholder:"API Key ID",autocomplete:"off"}),h("div",{style:"height:6px"}),h("input",{id:"aksec",type:"password",placeholder:"Secret Key",autocomplete:"off"}),
+      h("div",{class:"btns",style:"margin-top:6px"},h("button",{class:"btn",onclick:async()=>{const r=await api("/api/secrets",{alpaca_key_id:document.getElementById("akid").value,alpaca_secret_key:document.getElementById("aksec").value});
+        META.alpaca_keys=r.ok;toast(r.ok?"密钥已设置（仅本次运行）":"请填写两项",!r.ok);document.getElementById("akid").value="";document.getElementById("aksec").value="";}},"使用此密钥"))],{closed:META.alpaca_keys}));}
+  L.append(...top,...commonCards());}
+
+// ------------------------------------------------------------------ jobs
+async function submit(kind, extra){
+  const r=await api("/api/jobs",{kind,config:CFG,...extra});
+  if(!r.ok){showErrors(r.errors);return;}
+  JOBS[kind==="walkforward"?"walkforward":kind]=r.id;poll(r.id,kind);}
+function showErrors(errs){const R=document.getElementById("right");const box=h("div",{class:"card"},h("h3",{},"配置有误"),h("div",{class:"body"},(errs||[]).map(e=>h("div",{class:"err"},`${e.loc}: ${e.msg}`))));R.prepend(box);setTimeout(()=>box.remove(),10000);}
+async function poll(id,kind){
+  const page=kind;let done=false;
+  while(!done){let j;try{j=await api(`/api/jobs/${id}`);}catch(e){await sleep(1500);continue;}
+    if(PAGE===page||(PAGE==="jobs"))renderJob(j);
+    done=["done","error","stopped"].includes(j.state)&&kind!=="paper"||(kind==="paper"&&["stopped","error","done"].includes(j.state));
+    await sleep(kind==="paper"?1500:700);}
+  if(PAGE===page){const j=await api(`/api/jobs/${id}`);renderJob(j);}}
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+
+function statusCard(j){const stateZh={queued:"排队中",running:"运行中",done:"已完成",error:"出错",stopped:"已停止"}[j.state]||j.state;
+  return card(`${j.kind_label} · ${j.strategy}`,[h("div",{class:"btns"},h("b",{class:"state-"+j.state},stateZh),h("span",{class:"muted"},j.message),
+      j.state==="running"||j.state==="queued"?h("button",{class:"btn danger small",style:"margin-left:auto",onclick:()=>api(`/api/jobs/${j.id}/stop`,{})},"停止"):null),
+    j.state==="running"||j.state==="queued"?h("div",{class:"progress"},h("div",{style:`width:${Math.round(j.progress*100)}%`})):null,
+    j.error?h("div",{class:"err"},j.error):null,
+    h("details",{},h("summary",{},"运行日志"),h("div",{class:"log"},(j.log||[]).join("\n")))]);}
+
+function renderJob(j){const R=document.getElementById("right");R.innerHTML="";R.append(statusCard(j));
+  const res=j.result;if(!res)return;
+  const fn={backtest:resBacktest,optimize:resOptimize,walkforward:resWalk,factor:resFactor,fetch:resFetch,paper:resPaper}[j.kind];
+  if(fn)fn(R,res,j);}
+
+// ------------------------------------------------------------------ results
+function kpis(m,keys){return h("div",{class:"kpis"},keys.filter(k=>k in m).map(k=>h("div",{class:"kpi"},h("span",{},METRIC[k]||k),h("b",{class:sign(k,m[k])},fmt(k,m[k])))));}
+function reportLink(url){return url?h("a",{href:url,target:"_blank",rel:"noopener"},"打开完整 HTML 报告 ↗"):null;}
+function resBacktest(R,res){
+  R.append(card("核心指标",[kpis(res.metrics,KEY_METRICS),h("div",{class:"btns muted small",style:"margin-top:8px"},`${res.bars} 根K线 × ${res.symbols} 个标的，回测用时 ${res.seconds.toFixed(2)} 秒`,reportLink(res.report))]));
+  for(const w of res.warnings||[])R.append(h("div",{class:"warn"},w));
+  const s=res.series;const lines=[{name:"策略净值",color:"var(--chart1)",v:s.equity}];if(s.benchmark)lines.push({name:"基准",color:"var(--chart2)",v:s.benchmark});
+  R.append(card("净值曲线",[lineChart(s.t,lines,{height:260})]));
+  R.append(card("回撤",[lineChart(s.t,[{name:"回撤",color:"var(--chart3)",v:s.drawdown,area:true}],{height:150,pct:true})]));
+  R.append(card("仓位",[lineChart(s.t,[{name:"总仓位",color:"var(--chart1)",v:s.gross},{name:"净仓位",color:"var(--chart2)",v:s.net}],{height:150})],{closed:true}));
+  if(res.positions&&res.positions.length)R.append(card("期末持仓",[table(["代码","数量","价格","权重"],res.positions.map(p=>[p.symbol,fmt("",p.qty),fmt("",p.price),fmt("weight",p.weight)]))],{closed:true}));
+  if(res.trades&&res.trades.length)R.append(card("最近成交",[table(["时间","代码","数量","价格","费用"],res.trades.map(t=>[t.ts,t.symbol,fmt("",t.qty),fmt("",t.price),fmt("",t.commission)]))],{closed:true}));}
+
+function applyParams(params){for(const[p,v]of Object.entries(params))setPath(CFG,p,v);render();toast("已应用到当前配置");}
+function resOptimize(R,res){
+  const of=res.overfit||{};const d=of.deflated_sharpe||{},p=of.pbo||{};
+  R.append(card("最优参数",[h("table",{},Object.entries(res.best_params).map(([k,v])=>h("tr",{},h("td",{},label(k.split(".").pop())+" ",h("span",{class:"muted small"},k)),h("td",{},String(v))))),
+    h("div",{style:"margin-top:8px"},kpis(res.best_metrics,["sharpe","cagr","max_drawdown","calmar","ann_turnover"])),
+    h("div",{class:"btns",style:"margin-top:8px"},h("button",{class:"btn primary",onclick:()=>{applyParams(res.best_params);setPage("backtest");}},"应用并去回测"),
+      h("span",{class:"muted small"},`${res.n_trials} 组参数，用时 ${res.elapsed.toFixed(1)} 秒${res.n_failed?`，${res.n_failed} 组参数无效`:""}`),reportLink(res.report))]));
+  if(d.dsr!=null||p.pbo!=null)R.append(card("过拟合检验",[h("div",{class:"kpis"},
+      h("div",{class:"kpi"},h("span",{},"Deflated Sharpe 概率"),h("b",{class:d.dsr>0.95?"pos":d.dsr<0.5?"neg":""},fmt("",d.dsr))),
+      h("div",{class:"kpi"},h("span",{},"过拟合概率 PBO"),h("b",{class:p.pbo<0.2?"pos":p.pbo>0.5?"neg":""},fmt("",p.pbo))),
+      h("div",{class:"kpi"},h("span",{},"样本外衰减斜率"),h("b",{},fmt("",p.degradation_slope)))),
+    h("p",{class:"muted small"},"Deflated Sharpe 扣除了“试了很多组参数挑最好的”带来的运气成分，接近 1 才说明最优结果显著；PBO 是样本内最优参数在样本外排名落到中位数以下的概率，越低越好（>0.5 基本是过拟合）。")]));
+  if(res.heatmap)R.append(card("参数稳定性热力图",[heatmap(res.heatmap)]));
+  const cols=res.columns;R.append(card("排名前列的参数组",[h("div",{class:"tablewrap"},h("table",{},h("tr",{},cols.map(c=>h("th",{},c.includes(".")?label(c.split(".").pop()):(METRIC[c]||c))),h("th")),
+    res.top.map(r=>h("tr",{},r.map((v,i)=>h("td",{},fmt(cols[i],v))),h("td",{},h("button",{class:"btn small",onclick:()=>{const ps={};cols.forEach((c,i)=>{if(c.includes("."))ps[c]=r[i];});applyParams(ps);setPage("backtest");}},"应用")))))))]));}
+function resWalk(R,res){
+  R.append(card("样本外表现（拼接）",[kpis({...res.oos_metrics,...Object.fromEntries(Object.entries(res.summary).filter(([k,v])=>typeof v!=="object"))},["total_return","cagr","sharpe","max_drawdown","mean_is_sharpe","mean_oos_sharpe","walk_forward_efficiency","share_positive_oos_folds","n_folds"]),
+    h("p",{class:"muted small"},"每折先在训练窗口内寻优，再用选出的参数交易紧随其后的测试窗口；样本外夏普与样本内接近、多数折盈利，说明参数选择方法可靠。"),reportLink(res.report)]));
+  R.append(card("样本外净值",[lineChart(res.series.t,[{name:"样本外净值",color:"var(--chart1)",v:res.series.equity}],{height:240})]));
+  R.append(card("各折结果",[h("div",{class:"tablewrap"},table(res.columns.map(c=>c.startsWith("p:")?label(c.split(".").pop()):c),res.folds.map(r=>r.map((v,i)=>fmt(res.columns[i],v)))))]));}
+function resFactor(R,res){
+  for(const[hz,r]of Object.entries(res.report)){const n=r.quantile_mean_fwd.length;
+    R.append(card(`未来 ${hz.slice(1)} 根K线`,[h("div",{class:"kpis"},
+      [["IC 均值",r.ic_mean],["ICIR",r.icir],["IC t 值",r.ic_t_stat],["IC>0 比例",r.ic_hit_rate],["多空收益/根",r.long_short_per_bar]].map(([k,v])=>h("div",{class:"kpi"},h("span",{},k),h("b",{class:typeof v==="number"?(v>0?"pos":"neg"):""},fmt(k.includes("比例")?"hit_rate":"",v))))),
+      barChart(r.quantile_mean_fwd.map((v,i)=>[`Q${i+1}`,v]),"分层平均未来收益（Q1 最低分 → Q"+n+" 最高分）")]));}}
+function resFetch(R,res){R.append(card("下载结果",[table(["周期","写入行数"],Object.entries(res.rows).map(([k,v])=>[k,fmt("",v)]))]));}
+function resPaper(R,res){
+  R.append(card("账户",[h("div",{class:"kpis"},h("div",{class:"kpi"},h("span",{},"状态"),h("b",{},{running:"运行中",stopped:"已停止",error:"出错",idle:"准备中"}[res.state]||res.state)),
+      h("div",{class:"kpi"},h("span",{},"已处理K线"),h("b",{},res.bars)),h("div",{class:"kpi"},h("span",{},"当前权益"),h("b",{},fmt("final_equity",res.equity_now))),
+      h("div",{class:"kpi"},h("span",{},"现金"),h("b",{},fmt("final_equity",res.cash)))),res.error?h("div",{class:"err"},res.error):null]));
+  if(res.equity&&res.equity.length>1){const t=res.equity.map(x=>Math.floor(x[0]/1e6)),v=res.equity.map(x=>x[1]/res.equity[0][1]);
+    R.append(card("模拟盘净值",[lineChart(t,[{name:"净值",color:"var(--chart1)",v}],{height:220})]));}
+  R.append(card(`持仓（${res.positions.length}）`,[res.positions.length?h("div",{class:"tablewrap"},table(["代码","数量","最新价","市值","权重"],res.positions.map(p=>[p.symbol,fmt("",p.qty),fmt("",p.price),fmt("final_equity",p.value),fmt("weight",p.weight)]))):h("div",{class:"muted"},"暂无持仓")]));
+  R.append(card("订单与成交",[res.orders.length?h("div",{class:"tablewrap"},table(["时间","类型","代码","数量","价格","费用"],res.orders.map(o=>[new Date(o.ts/1e6).toLocaleString(),o.kind==="fill"?"成交":"下单",o.symbol,fmt("",o.qty),fmt("",o.price),fmt("",o.commission)]))):h("div",{class:"muted"},"暂无")],{closed:false}));}
+function table(head,rows){return h("table",{},h("tr",{},head.map(x=>h("th",{},x))),rows.map(r=>h("tr",{},r.map(c=>h("td",{},c)))));}
+
+// ------------------------------------------------------------------ charts (inline SVG)
+const NS="http://www.w3.org/2000/svg";
+function s(tag,attrs){const e=document.createElementNS(NS,tag);for(const[k,v]of Object.entries(attrs||{}))e.setAttribute(k,v);return e;}
+function lineChart(t,series,opt={}){
+  const W=900,H=opt.height||220,P={l:56,r:12,t:10,b:24};const wrap=h("div",{class:"chart"});
+  const all=series.flatMap(x=>x.v.filter(v=>v!=null));if(!all.length){wrap.append(h("div",{class:"muted"},"无数据"));return wrap;}
+  let lo=Math.min(...all),hi=Math.max(...all);if(opt.pct)hi=Math.max(hi,0);if(hi===lo){hi+=1;lo-=1;}const pad=(hi-lo)*0.05;lo-=pad;hi+=pad;
+  const n=t.length,X=i=>P.l+(W-P.l-P.r)*(n<=1?0:i/(n-1)),Y=v=>P.t+(H-P.t-P.b)*(1-(v-lo)/(hi-lo));
+  const svg=s("svg",{viewBox:`0 0 ${W} ${H}`,role:"img"});
+  for(let k=0;k<=4;k++){const v=lo+(hi-lo)*k/4,y=Y(v);svg.append(s("line",{x1:P.l,x2:W-P.r,y1:y,y2:y,stroke:"var(--line)"}));
+    const tx=s("text",{x:P.l-6,y:y+4,"text-anchor":"end","font-size":11,fill:"var(--muted)"});tx.textContent=opt.pct?(v*100).toFixed(0)+"%":(Math.abs(v)>=1000?v.toFixed(0):v.toFixed(2));svg.append(tx);}
+  for(let k=0;k<5;k++){const i=Math.round((n-1)*k/4);const tx=s("text",{x:X(i),y:H-6,"text-anchor":k===0?"start":k===4?"end":"middle","font-size":11,fill:"var(--muted)"});tx.textContent=new Date(t[i]).toISOString().slice(0,10);svg.append(tx);}
+  for(const se of series){let d="";se.v.forEach((v,i)=>{if(v==null)return;d+=(d?"L":"M")+X(i).toFixed(1)+","+Y(v).toFixed(1);});
+    if(se.area)svg.append(s("path",{d:d+`L${X(n-1)},${Y(0)}L${X(0)},${Y(0)}Z`,fill:se.color,opacity:.15}));
+    svg.append(s("path",{d,fill:"none",stroke:se.color,"stroke-width":1.7}));}
+  const cross=s("line",{y1:P.t,y2:H-P.b,stroke:"var(--muted)","stroke-dasharray":"3 3",visibility:"hidden"});svg.append(cross);
+  const tip=h("div",{class:"tip"});wrap.append(svg,tip);
+  if(series.length>1)wrap.prepend(h("div",{class:"legend"},series.map(se=>h("span",{},h("i",{style:`background:${se.color}`}),se.name))));
+  svg.addEventListener("mousemove",e=>{const r=svg.getBoundingClientRect();const x=(e.clientX-r.left)/r.width*W;const i=Math.max(0,Math.min(n-1,Math.round((x-P.l)/(W-P.l-P.r)*(n-1))));
+    cross.setAttribute("x1",X(i));cross.setAttribute("x2",X(i));cross.setAttribute("visibility","visible");tip.style.display="block";
+    tip.innerHTML=new Date(t[i]).toISOString().slice(0,10)+"<br>"+series.map(se=>`${se.name}：${se.v[i]==null?"—":(opt.pct?(se.v[i]*100).toFixed(2)+"%":se.v[i].toFixed(4))}`).join("<br>");
+    const px=(X(i)/W)*r.width;tip.style.left=Math.min(px+12,r.width-150)+"px";tip.style.top="8px";});
+  svg.addEventListener("mouseleave",()=>{cross.setAttribute("visibility","hidden");tip.style.display="none";});
+  return wrap;}
+function barChart(items,title){const W=900,H=180,P={l:56,r:10,t:10,b:24};const vals=items.map(x=>x[1]??0);let lo=Math.min(0,...vals),hi=Math.max(0,...vals);if(hi===lo)hi=lo+1;
+  const svg=s("svg",{viewBox:`0 0 ${W} ${H}`});const bw=(W-P.l-P.r)/items.length;const Y=v=>P.t+(H-P.t-P.b)*(1-(v-lo)/(hi-lo));
+  svg.append(s("line",{x1:P.l,x2:W-P.r,y1:Y(0),y2:Y(0),stroke:"var(--muted)"}));
+  items.forEach(([k,v],i)=>{v=v??0;const y=Math.min(Y(v),Y(0)),hgt=Math.abs(Y(v)-Y(0));svg.append(s("rect",{x:P.l+i*bw+bw*0.15,y,width:bw*0.7,height:Math.max(hgt,1),fill:v>=0?"var(--pos)":"var(--neg)",opacity:.8}));
+    const tx=s("text",{x:P.l+i*bw+bw/2,y:H-6,"text-anchor":"middle","font-size":11,fill:"var(--muted)"});tx.textContent=k;svg.append(tx);
+    const tv=s("text",{x:P.l+i*bw+bw/2,y:y-3,"text-anchor":"middle","font-size":10,fill:"var(--fg)"});tv.textContent=(v*100).toFixed(2)+"%";svg.append(tv);});
+  return h("div",{},h("div",{class:"muted small"},title),h("div",{class:"chart"},svg));}
+function heatmap(hm){const W=900,H=360,P={l:70,r:10,t:10,b:44};const xs=hm.xs,ys=hm.ys,vals=hm.values.flat().filter(v=>v!=null);
+  const lo=Math.min(...vals),hi=Math.max(...vals);const cw=(W-P.l-P.r)/xs.length,ch=(H-P.t-P.b)/ys.length;const svg=s("svg",{viewBox:`0 0 ${W} ${H}`});
+  ys.forEach((y,j)=>xs.forEach((x,i)=>{const v=hm.values[j][i];if(v==null)return;const tt=hi>lo?(v-lo)/(hi-lo):.5;
+    const r=s("rect",{x:P.l+i*cw,y:P.t+(ys.length-1-j)*ch,width:cw+0.5,height:ch+0.5,fill:`hsl(${Math.round(10+200*tt)},65%,${Math.round(42+12*tt)}%)`});
+    const ti=s("title",{});ti.textContent=`${label(hm.x.split(".").pop())}=${x}, ${label(hm.y.split(".").pop())}=${y}: ${v.toFixed(3)}`;r.append(ti);svg.append(r);}));
+  const every=(n,m)=>Math.max(1,Math.ceil(n/m));
+  xs.forEach((x,i)=>{if(i%every(xs.length,12))return;const t=s("text",{x:P.l+(i+.5)*cw,y:H-26,"text-anchor":"middle","font-size":11,fill:"var(--muted)"});t.textContent=x;svg.append(t);});
+  ys.forEach((y,j)=>{if(j%every(ys.length,10))return;const t=s("text",{x:P.l-6,y:P.t+(ys.length-j-.4)*ch,"text-anchor":"end","font-size":11,fill:"var(--muted)"});t.textContent=y;svg.append(t);});
+  const xl=s("text",{x:W/2,y:H-6,"text-anchor":"middle","font-size":12,fill:"var(--fg)"});xl.textContent=label(hm.x.split(".").pop());svg.append(xl);
+  const yl=s("text",{x:14,y:H/2,"text-anchor":"middle","font-size":12,fill:"var(--fg)",transform:`rotate(-90 14 ${H/2})`});yl.textContent=label(hm.y.split(".").pop());svg.append(yl);
+  return h("div",{},h("div",{class:"chart"},svg),h("div",{class:"muted small"},`颜色表示 ${METRIC[hm.z]||hm.z}：红=低（${lo.toFixed(3)}）→ 蓝=高（${hi.toFixed(3)}）。大片颜色接近的区域比孤立的最高点更可靠。`));}
+
+// ------------------------------------------------------------------ pages
+async function renderRight(){
+  const R=document.getElementById("right");R.innerHTML="";
+  if(PAGE==="jobs"){const list=await api("/api/jobs");if(!list.length){R.append(h("div",{class:"card"},h("div",{class:"empty"},"还没有任务")));return;}
+    R.append(card("任务记录",[h("div",{class:"tablewrap"},h("table",{},h("tr",{},["时间","类型","策略","市场","状态","说明",""].map(x=>h("th",{},x))),
+      list.map(j=>h("tr",{},h("td",{},new Date(j.created*1000).toLocaleTimeString()),h("td",{},j.kind_label),h("td",{},j.strategy),h("td",{},j.market==="cn"?"A股":"美股"),
+        h("td",{class:"state-"+j.state},{queued:"排队",running:"运行中",done:"完成",error:"出错",stopped:"已停止"}[j.state]),h("td",{class:"muted"},j.message),
+        h("td",{},h("button",{class:"btn small",onclick:async()=>{const d=await api(`/api/jobs/${j.id}`);renderJob(d);}},"查看"))))))]));return;}
+  if(PAGE==="data"){const info=await api("/api/store");const rows=[];for(const[src,fs]of Object.entries(info))for(const[f,n]of Object.entries(fs))rows.push([src,f,n]);
+    R.append(card("本地已有数据",[rows.length?table(["来源","周期","标的数"],rows):h("div",{class:"muted"},"data 目录下还没有下载的数据")]));}
+  const id=JOBS[PAGE];
+  if(id){try{renderJob(await api(`/api/jobs/${id}`));return;}catch(e){}}
+  if(PAGE!=="data")R.append(h("div",{class:"card"},h("div",{class:"empty"},{backtest:"在左侧调整参数后点击「运行回测」",optimize:"勾选要优化的参数并设置范围，然后点击「开始优化」",
+    walkforward:"滚动验证 = 训练窗口内寻优 + 下一段样本外检验，反复滚动",factor:"对多因子 / 机器学习等打分型策略检验预测能力",paper:"选择回放或实时行情后启动模拟盘"}[PAGE]||"")));}
+
+function setPage(p){PAGE=p;render();}
+function render(){
+  document.getElementById("marketPill").textContent=CFG.data.market==="cn"?"A股":"美股";
+  const tabs=document.getElementById("tabs");tabs.innerHTML="";for(const[k,v]of PAGES)tabs.append(h("button",{class:PAGE===k?"on":"",onclick:()=>setPage(k)},v));
+  renderLeft();renderRight();}
+function onFieldChange(path){if(path==="data.market"){applyMarketDefaults();render();}else if(path==="data.source")render();}
+function applyMarketDefaults(){const cn=CFG.data.market==="cn";const ex=CFG.execution;
+  Object.assign(ex,cn?{fractional:false,lot_size:100,allow_short:false,commission_bps:2.5,min_commission:5,commission_per_share:0}:
+    {fractional:true,lot_size:1,allow_short:true,commission_bps:0,min_commission:1,commission_per_share:0.005});
+  if(cn){CFG.portfolio.long_only=true;if(["yfinance","alpaca"].includes(CFG.data.source))CFG.data.source="synthetic";}
+  else if(["akshare","baostock"].includes(CFG.data.source))CFG.data.source="synthetic";save();}
+
+async function loadPreset(id){const r=await api("/api/preset?id="+encodeURIComponent(id));CFG=r.config;
+  if(r.errors&&r.errors.length)showErrors(r.errors);save();render();}
+
+async function init(){
+  META=await api("/api/meta");
+  const presets=await api("/api/presets");const sel=document.getElementById("preset");
+  sel.append(h("option",{value:""},"— 载入预设配置 —"),presets.map(p=>h("option",{value:p.id},p.label)));
+  sel.onchange=()=>{if(sel.value)loadPreset(sel.value);};
+  let saved=null;try{saved=JSON.parse(localStorage.getItem("fortune.cfg")||"null");}catch(e){}
+  if(saved){const v=await api("/api/validate",{config:saved});CFG=v.ok?saved:null;}
+  if(!CFG){const first=presets.find(p=>p.id==="ma_cross.yaml")||presets[0];if(first)await loadPreset(first.id);else{CFG=clone(META.defaults);}}
+  document.getElementById("btnExport").onclick=async()=>{const v=await api("/api/validate",{config:CFG});if(!v.ok){showErrors(v.errors);return;}
+    const a=h("a",{href:URL.createObjectURL(new Blob([v.yaml],{type:"text/yaml"})),download:(CFG.strategy.name||"config")+".yaml"});document.body.append(a);a.click();a.remove();};
+  document.getElementById("btnImport").onclick=()=>document.getElementById("fileImport").click();
+  document.getElementById("fileImport").onchange=async e=>{const f=e.target.files[0];if(!f)return;const r=await api("/api/import",{yaml:await f.text()});
+    if(!r.ok)showErrors(r.errors);CFG=r.config;save();render();e.target.value="";};
+  document.getElementById("btnSave").onclick=async()=>{const name=prompt("配置名称（保存到 configs/user/）",CFG.strategy.name);if(!name)return;
+    const r=await api("/api/save",{name,config:CFG});if(!r.ok){showErrors(r.errors);return;}toast("已保存："+r.id);
+    const ps=await api("/api/presets");sel.innerHTML="";sel.append(h("option",{value:""},"— 载入预设配置 —"),ps.map(p=>h("option",{value:p.id},p.label)));};
+  document.getElementById("btnQuit").onclick=async()=>{if(!confirm("确定退出程序？正在运行的任务会被停止。"))return;await api("/api/shutdown",{});
+    document.body.innerHTML="<div class='empty'>程序已退出，可以关闭此页面。</div>";};
+  render();}
+init().catch(e=>{document.getElementById("right").append(h("div",{class:"err"},"初始化失败："+e.message));});
+</script>
+</body>
+</html>
