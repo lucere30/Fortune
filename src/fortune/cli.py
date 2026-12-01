@@ -170,6 +170,12 @@ def cmd_config(args) -> int:
     return 0
 
 
+def cmd_ui(args) -> int:
+    from .ui import serve
+    serve(args.workdir, port=args.port, open_browser=not args.no_browser)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="fortune", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("-v", "--verbose", action="store_true")
@@ -198,6 +204,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--out", default="data/cn", help="cn-symbols: output folder")
     p.add_argument("--no-delisted", action="store_true", help="cn-symbols: skip delisted stocks")
     p.set_defaults(fn=cmd_data)
+    p = sub.add_parser("ui", help="open the Chinese web interface in the browser")
+    p.add_argument("--workdir", default=".", help="folder holding configs/, data/, cache/, runs/")
+    p.add_argument("--port", type=int, default=8765)
+    p.add_argument("--no-browser", action="store_true")
+    p.set_defaults(fn=cmd_ui)
     p = sub.add_parser("strategies")
     p.add_argument("name", nargs="?")
     p.set_defaults(fn=cmd_strategies)

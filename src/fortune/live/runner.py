@@ -277,7 +277,7 @@ class LiveRunner:
         orders = []
         if len(self.index) >= min(self.warmup, self.L) and self._is_rebalance(ev):
             w = self.targets_now()
-            weights = {s: float(x) for s, x in zip(self.symbols, w) if x != 0 and np.isfinite(x)}
+            weights = {str(s): float(x) for s, x in zip(self.symbols, w) if x != 0 and np.isfinite(x)}
             prices = _todict(self.symbols, ev.row["close"])
             orders = self.broker.submit_targets(weights, prices, self.cfg.execution, self.cfg.paper.max_order_value)
         with self.lock:
@@ -321,7 +321,7 @@ class LiveRunner:
 
 
 def _todict(symbols: np.ndarray, arr: np.ndarray) -> dict[str, float]:
-    return {s: float(v) for s, v in zip(symbols, arr) if np.isfinite(v)}
+    return {str(s): float(v) for s, v in zip(symbols, arr) if np.isfinite(v)}
 
 
 def make_runner(cfg: Config, bundle: DataBundle | None = None, stop: threading.Event | None = None) -> LiveRunner:

@@ -143,14 +143,47 @@ const HINT = {
   transfer_fee_bps:"留空=按市场默认（A股过户费按日期）", engine:"shares=精确股数记账；weights=快速近似",
   select:"neighborhood=选邻域平均最优，更稳健", replay_pace_seconds:"大于 0 时可在界面上看回放逐根推进",
   dry_run:"只记录将要发出的订单，不真正下单", lookback_bars:"每根K线计算信号使用的历史长度",
+  allow_live:"需同时设置环境变量 FORTUNE_ALLOW_LIVE=1 才会走实盘地址", anchored:"勾选=训练窗口从头累积（扩展窗口）",
+  asset_vol_target:"仓位方式为“单资产波动率目标”时，每个持仓的年化波动目标", band:"快/慢均线比值偏离超过此幅度才切换方向，如 0.01=1%",
+  bars_per_year:"留空=按周期和市场自动计算", batch_size:"每批并行评估的参数组数（默认=进程数）",
+  benchmark:"必须是已加载的标的，如 SPY、000300.SH", candidate_pool:"自动选对时只在流动性最好的 N 个标的中挑选",
+  cointegrated_pairs:"在合成数据中嵌入的协整配对数量", csv_path:"长表格式：symbol,ts/date,open,high,low,close,volume",
+  daily_lag:"日线选股结果额外延后的天数", delisting_prob:"样本期内退市的标的比例", embargo:"清洗之后再额外隔离的K线数（默认=预测周期）",
+  exclude_st:"需要数据含 ST 标记（baostock 有，akshare 没有）", extra_freqs:"混合频率策略额外加载的周期，如 1d",
+  extra_symbols:"附加周期只加载这些标的（留空=全部）", flatten_at_close:"每天最后一根K线清仓，不持仓过夜",
+  grid_points:"连续参数未设步长时，网格搜索的取点数", gross_per_pair:"留空=1/配对数", hedge_window:"滚动回归 log(y)=a+b·log(x) 的窗口",
+  horizon:"标签为未来 N 根K线的收益", impact_coef:"冲击成本 = 系数 × 波动率 × √(成交量占比)，0=关闭",
+  listing_prob:"样本期内新上市的标的比例", long_gross:"留空=按总杠杆和净敞口自动计算", max_hold:"持有超过 N 根K线强制离场，0=不限",
+  max_order_value:"单笔订单金额上限（安全保护）", max_participation:"单笔成交不超过上一根K线成交量的这个比例，留空=不限",
+  max_weight:"单个标的的最大权重", min_coverage:"有打分的标的少于此比例时当天不交易", min_dollar_volume:"滚动平均成交额低于此值的标的剔除",
+  min_history:"上市后至少有这么多根K线才纳入股票池", model:"ridge=内置岭回归；或 sklearn.ensemble:HistGradientBoostingRegressor 这类写法",
+  momentum_strength:"人为注入的动量强度，0=纯随机游走", n_jobs:"-1=使用全部 CPU 核心", net_exposure:"多空组合的目标净敞口，0=市场中性",
+  normalize_passthrough:"策略权重之和超过总杠杆时等比缩小", pairs:"如 [[\"A\",\"B\"]]；留空=按相关性自动选对", pbo_splits:"CSCV 切分份数（偶数）",
+  price:"成交K线上的成交价", scheme:"策略输出打分时用它选股配权；输出权重的策略用“直接使用策略权重”",
+  smoothing_halflife:"目标权重做指数平滑，减少换手；0=关闭", smoothing_span:"合成打分做指数平滑；0=关闭", st_prob:"合成数据中被标为 ST 的标的比例",
+  step_bars:"留空=等于测试窗口", stop_atr:"按 ATR 倍数的跟踪止损，0=关闭", stop_z:"价差偏离超过此值止损，0=不止损",
+  store_returns:"保存每组参数的收益序列（过拟合检验需要）", suspend_prob:"合成数据中每根K线停牌的概率",
+  symbols_file:"每行一个代码的文本/CSV 文件（第一列）", timing_window:"日内择时用的均线周期（主周期K线数）",
+  top_n_liquid:"每天只保留成交额最大的 N 个标的", train_window:"每次训练使用的历史K线数",
+  trend_filter:"只在价格高于 N 日均线时买入（低于时做空），0=关闭", winsor:"Z 分数超过 ±该值截断，0=不截断",
+  objective:"如 sharpe；多目标用逗号分隔，如 sharpe,max_drawdown", direction:"与目标一一对应：maximize=越大越好，minimize=越小越好",
 };
+const HINT_PATH = {"backtest.start":"评估开始日期（之前的数据只用来预热指标）", "backtest.end":"评估结束日期",
+  "data.start":"数据加载开始日期", "data.end":"数据加载结束日期", "strategy.name":""};
 const OPT = {source:{synthetic:"合成数据", parquet:"本地 Parquet", yfinance:"yfinance（美股）", alpaca:"Alpaca（美股）", csv:"CSV 文件",
   akshare:"akshare（A股）", baostock:"baostock（A股）"}, market:{us:"美股", cn:"A股"},
   scheme:{passthrough:"直接使用策略权重", top_k:"按打分选前 N", quantile:"按分位选股", rank:"按排名加权", zscore:"按 Z 分数加权"},
   weighting:{equal:"等权", score:"按打分", inverse_vol:"波动率倒数"}, price:{open:"开盘价", close:"收盘价"},
   engine:{shares:"精确（股数）", weights:"快速（权重）"}, method:{grid:"网格搜索", random:"随机搜索", optuna:"Optuna 贝叶斯"},
   select:{best:"最优单点", neighborhood:"邻域稳健"}, broker:{sim:"本地模拟撮合", alpaca:"Alpaca"},
-  feed:{replay:"历史回放", alpaca:"Alpaca 实时", akshare:"akshare 实时", baostock:"baostock 实时"}};
+  feed:{replay:"历史回放", alpaca:"Alpaca 实时", akshare:"akshare 实时", baostock:"baostock 实时"},
+  ma_type:{sma:"简单均线", ema:"指数均线"}, sizing:{equal:"按股票池等分", equal_active:"按有信号的标的等分", inverse_vol:"波动率倒数", vol_target:"单资产波动率目标"},
+  transform:{zscore:"Z 分数", rank:"排名", raw:"原始值"}, feature_transform:{zscore:"Z 分数", rank:"排名", raw:"原始值"},
+  label:{raw:"原始收益", rank:"截面排名", zscore:"截面 Z 分数"}, order_type:{market:"市价单", limit:"限价单"},
+  time_in_force:{day:"当日有效", gtc:"撤单前有效", opg:"开盘集合竞价", cls:"收盘集合竞价", ioc:"立即成交否则撤销", fok:"全部成交否则撤销"},
+  session:{regular:"常规交易时段", extended:"含盘前盘后"}, dtype:{float64:"float64（精确）", float32:"float32（省内存）"},
+  sampler:{tpe:"TPE（默认）", cmaes:"CMA-ES", random:"随机", nsga2:"NSGA-II（多目标）", qmc:"准蒙特卡洛"},
+  alpaca_feed:{sip:"SIP（全市场）", iex:"IEX"}, adjustment:{raw:"不复权", split:"拆股", dividend:"分红", all:"全部复权"}};
 const METRIC = {total_return:"总收益", cagr:"年化收益", ann_vol:"年化波动", sharpe:"夏普比率", sortino:"索提诺比率", max_drawdown:"最大回撤",
   max_dd_bars:"最长回撤(根)", calmar:"卡玛比率", skew:"偏度", kurtosis:"峰度", hit_rate:"胜率", best_bar:"单根最佳", worst_bar:"单根最差",
   avg_gross:"平均总仓位", avg_net:"平均净仓位", ann_turnover:"年化换手(倍)", ann_cost:"年化成本", n_bars:"K线数", n_trades:"成交笔数",
@@ -182,6 +215,7 @@ function sign(k,v){if(typeof v!=="number")return"";if(["max_drawdown","ann_vol",
 function save(){try{localStorage.setItem("fortune.cfg",JSON.stringify(CFG));}catch(e){}}
 function resolveRef(schema,node){while(node&&node.$ref){const name=node.$ref.split("/").pop();node=schema.$defs[name];}return node;}
 function label(k){return ZH[k]||k;}
+function hintFor(path,k){return path in HINT_PATH?HINT_PATH[path]:(HINT[k]||"");}
 function toast(msg,err){const t=h("div",{class:err?"err":"muted small",style:"position:fixed;right:16px;bottom:16px;background:var(--panel);border:1px solid var(--line);padding:8px 12px;border-radius:8px;z-index:9"},msg);document.body.append(t);setTimeout(()=>t.remove(),err?6000:2500);}
 
 // ------------------------------------------------------------------ schema-driven form
@@ -191,6 +225,8 @@ function fieldInput(schema, prop, path, root){
   if(prop.anyOf){const non=prop.anyOf.map(x=>resolveRef(root,x)).filter(x=>x.type!=="null");nullable=non.length<prop.anyOf.length;inner=non[0]||{};
     if(non.length>1&&non.some(x=>x.type==="array"))inner={type:"json"};}
   const val=getPath(CFG,path), key=path.split(".").pop();
+  if(prop.anyOf&&prop.anyOf.some(x=>resolveRef(root,x).type==="array")&&prop.anyOf.some(x=>resolveRef(root,x).type==="string"||resolveRef(root,x).enum)){
+    return h("input",{type:"text",value:Array.isArray(val)?val.join(","):(val??""),onchange:e=>{const a=e.target.value.split(",").map(x=>x.trim()).filter(Boolean);setPath(CFG,path,a.length===1?a[0]:a);}});}
   const enumVals=inner.enum||(inner.const!==undefined?[inner.const]:null);
   if(enumVals){const s=h("select",{onchange:e=>{setPath(CFG,path,e.target.value===""?null:e.target.value);onFieldChange(path);}},
       nullable?h("option",{value:""},"（默认/自动）"):null,
@@ -214,8 +250,8 @@ function formRows(sectionSchema, root, prefix, skip=[], only=null){
   for(const[k,p]of Object.entries(props)){if(skip.includes(k))continue;if(only&&!only.includes(k))continue;
     const path=prefix?prefix+"."+k:k;const r=resolveRef(root,p);
     if(r&&r.type==="object"&&r.properties&&k!=="params"){rows.push(h("details",{},h("summary",{},label(k)),formRows(r,root,path)));continue;}
-    const desc=HINT[k]||(p.description||r.description||"");
-    rows.push(h("div",{class:"row"},h("label",{title:k},label(k)),fieldInput(r,p,path,root),desc?h("div",{class:"hint"},desc):null));}
+    const desc=hintFor(path,k);
+    rows.push(h("div",{class:"row"},h("label",{title:k+(p.description?"\n"+p.description:"")},label(k)),fieldInput(r,p,path,root),desc?h("div",{class:"hint"},desc):null));}
   return rows;}
 
 function card(title, body, opts={}){const c=h("div",{class:"card"+(opts.closed?" closed":"")});
@@ -245,8 +281,8 @@ function strategyCard(){
     const sch=st.schema;const params=CFG.strategy.params=Object.assign(clone(st.defaults),CFG.strategy.params||{});
     for(const[k,p]of Object.entries(sch.properties||{})){const path="strategy.params."+k;
       if(["factors","select_factors","features"].includes(k)){body.push(h("div",{class:"row"},h("label",{},label(k)),factorEditor(path)));continue;}
-      const desc=HINT[k]||p.description||"";
-      body.push(h("div",{class:"row"},h("label",{title:k},label(k)),fieldInput(p,p,path,sch),desc?h("div",{class:"hint"},desc):null));}}
+      const desc=hintFor(path,k);
+      body.push(h("div",{class:"row"},h("label",{title:k+(p.description?"\n"+p.description:"")},label(k)),fieldInput(p,p,path,sch),desc?h("div",{class:"hint"},desc):null));}}
   return card("策略",body);}
 const STRAT_ZH={ma_cross:"均线交叉趋势",donchian:"通道突破",rsi_reversion:"RSI 均值回归",multi_factor:"多因子选股",pairs:"配对套利",ml_signal:"机器学习信号",daily_select_intraday:"日线选股+日内择时"};
 const STRAT_ZH_DESC={ma_cross:"快慢均线交叉，带缓冲带与波动率仓位",donchian:"突破 N 日高点做多（可做空），通道或 ATR 跟踪止损离场",
@@ -338,7 +374,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 function statusCard(j){const stateZh={queued:"排队中",running:"运行中",done:"已完成",error:"出错",stopped:"已停止"}[j.state]||j.state;
   return card(`${j.kind_label} · ${j.strategy}`,[h("div",{class:"btns"},h("b",{class:"state-"+j.state},stateZh),h("span",{class:"muted"},j.message),
       j.state==="running"||j.state==="queued"?h("button",{class:"btn danger small",style:"margin-left:auto",onclick:()=>api(`/api/jobs/${j.id}/stop`,{})},"停止"):null),
-    j.state==="running"||j.state==="queued"?h("div",{class:"progress"},h("div",{style:`width:${Math.round(j.progress*100)}%`})):null,
+    (j.state==="running"||j.state==="queued")&&j.kind!=="paper"?h("div",{class:"progress"},h("div",{style:`width:${Math.round(j.progress*100)}%`})):null,
     j.error?h("div",{class:"err"},j.error):null,
     h("details",{},h("summary",{},"运行日志"),h("div",{class:"log"},(j.log||[]).join("\n")))]);}
 
@@ -374,7 +410,7 @@ function resOptimize(R,res){
     h("p",{class:"muted small"},"Deflated Sharpe 扣除了“试了很多组参数挑最好的”带来的运气成分，接近 1 才说明最优结果显著；PBO 是样本内最优参数在样本外排名落到中位数以下的概率，越低越好（>0.5 基本是过拟合）。")]));
   if(res.heatmap)R.append(card("参数稳定性热力图",[heatmap(res.heatmap)]));
   const cols=res.columns;R.append(card("排名前列的参数组",[h("div",{class:"tablewrap"},h("table",{},h("tr",{},cols.map(c=>h("th",{},c.includes(".")?label(c.split(".").pop()):(METRIC[c]||c))),h("th")),
-    res.top.map(r=>h("tr",{},r.map((v,i)=>h("td",{},fmt(cols[i],v))),h("td",{},h("button",{class:"btn small",onclick:()=>{const ps={};cols.forEach((c,i)=>{if(c.includes("."))ps[c]=r[i];});applyParams(ps);setPage("backtest");}},"应用")))))))]));}
+    res.top.map(r=>h("tr",{},r.map((v,i)=>h("td",{},fmt(cols[i],v))),h("td",{},h("button",{class:"btn small",onclick:()=>{const ps={};cols.forEach((c,i)=>{if(c.includes("."))ps[c]=r[i];});applyParams(ps);setPage("backtest");}},"应用"))))))]));}
 function resWalk(R,res){
   R.append(card("样本外表现（拼接）",[kpis({...res.oos_metrics,...Object.fromEntries(Object.entries(res.summary).filter(([k,v])=>typeof v!=="object"))},["total_return","cagr","sharpe","max_drawdown","mean_is_sharpe","mean_oos_sharpe","walk_forward_efficiency","share_positive_oos_folds","n_folds"]),
     h("p",{class:"muted small"},"每折先在训练窗口内寻优，再用选出的参数交易紧随其后的测试窗口；样本外夏普与样本内接近、多数折盈利，说明参数选择方法可靠。"),reportLink(res.report)]));
@@ -472,7 +508,7 @@ async function loadPreset(id){const r=await api("/api/preset?id="+encodeURICompo
 async function init(){
   META=await api("/api/meta");
   const presets=await api("/api/presets");const sel=document.getElementById("preset");
-  sel.append(h("option",{value:""},"— 载入预设配置 —"),presets.map(p=>h("option",{value:p.id},p.label)));
+  sel.append(h("option",{value:""},"— 载入预设配置 —"),...presets.map(p=>h("option",{value:p.id},p.label)));
   sel.onchange=()=>{if(sel.value)loadPreset(sel.value);};
   let saved=null;try{saved=JSON.parse(localStorage.getItem("fortune.cfg")||"null");}catch(e){}
   if(saved){const v=await api("/api/validate",{config:saved});CFG=v.ok?saved:null;}
@@ -484,7 +520,7 @@ async function init(){
     if(!r.ok)showErrors(r.errors);CFG=r.config;save();render();e.target.value="";};
   document.getElementById("btnSave").onclick=async()=>{const name=prompt("配置名称（保存到 configs/user/）",CFG.strategy.name);if(!name)return;
     const r=await api("/api/save",{name,config:CFG});if(!r.ok){showErrors(r.errors);return;}toast("已保存："+r.id);
-    const ps=await api("/api/presets");sel.innerHTML="";sel.append(h("option",{value:""},"— 载入预设配置 —"),ps.map(p=>h("option",{value:p.id},p.label)));};
+    const ps=await api("/api/presets");sel.innerHTML="";sel.append(h("option",{value:""},"— 载入预设配置 —"),...ps.map(p=>h("option",{value:p.id},p.label)));};
   document.getElementById("btnQuit").onclick=async()=>{if(!confirm("确定退出程序？正在运行的任务会被停止。"))return;await api("/api/shutdown",{});
     document.body.innerHTML="<div class='empty'>程序已退出，可以关闭此页面。</div>";};
   render();}

@@ -101,7 +101,7 @@ class App:
     def __init__(self, workdir: Path) -> None:
         self.workdir = workdir
         self.token = secrets.token_urlsafe(24)
-        self.jobs = JobManager()
+        self.jobs = JobManager(workdir=workdir)
         self.httpd: ThreadingHTTPServer | None = None
 
 

@@ -2,8 +2,8 @@
 
 Request/response fields were checked against Alpaca's published Trading API OpenAPI spec (v2.0.1:
 ``/v2/account``, ``/v2/positions``, ``POST/DELETE /v2/orders``, headers ``APCA-API-KEY-ID`` /
-``APCA-API-SECRET-KEY``) but have not been exercised with real credentials from this repository.
-Verify with a paper account (``paper.dry_run: true`` first) before relying on it.
+``APCA-API-SECRET-KEY``). Exercised against a real paper account for reading the account and in
+dry-run mode (orders planned, not sent); actual order submission has not been exercised yet.
 
 Live trading requires BOTH ``paper.allow_live: true`` in the config AND the environment variable
 ``FORTUNE_ALLOW_LIVE=1``; otherwise the paper endpoint is always used.
@@ -86,7 +86,7 @@ class AlpacaBroker(Broker):
         for o in orders:
             if o.qty == 0:
                 continue
-            body = {"symbol": o.symbol, "qty": _fmt_qty(abs(o.qty)), "side": "buy" if o.qty > 0 else "sell",
+            body = {"symbol": str(o.symbol), "qty": _fmt_qty(abs(o.qty)), "side": "buy" if o.qty > 0 else "sell",
                     "type": o.type, "time_in_force": o.time_in_force,
                     "client_order_id": o.client_id or f"fortune-{uuid.uuid4().hex[:20]}"}
             if o.type == "limit" and o.limit_price is not None:

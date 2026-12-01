@@ -1,3 +1,5 @@
+import sys
+
 import numpy as np
 import pytest
 
@@ -88,10 +90,13 @@ def test_spawn_workers_match_fork(bt, small_cfg, method, monkeypatch):
     cfg = config_with(small_cfg, {"optimize": {
         "method": method, "n_trials": 6, "n_jobs": 2, "grid_points": 3, "seed": 1, "pbo_splits": 6,
         "space": {"strategy.params.fast": {"type": "int", "low": 5, "high": 15, "step": 5}}}})
-    monkeypatch.setenv("FORTUNE_MP_START", "fork")
-    a = optimize(cfg, bt)
     monkeypatch.setenv("FORTUNE_MP_START", "spawn")
     b = optimize(cfg, bt)
+    if sys.platform.startswith("linux"):
+        monkeypatch.setenv("FORTUNE_MP_START", "fork")
+        a = optimize(cfg, bt)
+    else:  # no fork on Windows: compare with an in-process run instead
+        a = optimize(config_with(cfg, {"optimize.n_jobs": 1}), bt)
     assert a.best_params == b.best_params
     sa = a.table.sort("trial")["sharpe"].to_numpy()
     sb = b.table.sort("trial")["sharpe"].to_numpy()

@@ -98,7 +98,8 @@ class Job:
 
 
 class JobManager:
-    def __init__(self, max_jobs: int = 50) -> None:
+    def __init__(self, max_jobs: int = 50, workdir: Path | None = None) -> None:
+        self.workdir = Path(workdir) if workdir is not None else Path.cwd()
         self.jobs: OrderedDict[str, Job] = OrderedDict()
         self.max_jobs = max_jobs
         self._bt_cache: OrderedDict[str, Any] = OrderedDict()
@@ -216,7 +217,7 @@ def _backtest(mgr: JobManager, job: Job) -> None:
     job.result = _clean({"metrics": res.metrics, "warnings": res.warnings, "series": _series(res.index, cols),
                          "positions": positions, "trades": trades, "seconds": secs,
                          "bars": int(len(res.index)), "symbols": int(len(res.symbols)),
-                         "report": _rel_report(out)})
+                         "report": _rel_report(out, mgr.workdir)})
 
 
 def _optimize(mgr: JobManager, job: Job) -> None:
@@ -256,7 +257,7 @@ def _optimize(mgr: JobManager, job: Job) -> None:
     job.result = _clean({"best_params": opt.best_params, "best_metrics": opt.best_metrics, "overfit": opt.overfit,
                          "columns": show, "top": [list(r) for r in top.select(show).iter_rows()],
                          "n_trials": opt.table.height, "elapsed": opt.elapsed, "heatmap": heat,
-                         "n_failed": int((~opt.table["ok"]).sum()), "report": _rel_report(out)})
+                         "n_failed": int((~opt.table["ok"]).sum()), "report": _rel_report(out, mgr.workdir)})
 
 
 def _walkforward(mgr: JobManager, job: Job) -> None:
@@ -278,7 +279,7 @@ def _walkforward(mgr: JobManager, job: Job) -> None:
     job.result = _clean({"oos_metrics": wf.oos_metrics, "summary": wf.summary,
                          "series": _series(wf.oos_index, {"equity": eq, "drawdown": drawdown(eq)}),
                          "columns": tbl.columns, "folds": [list(r) for r in tbl.iter_rows()],
-                         "report": _rel_report(out)})
+                         "report": _rel_report(out, mgr.workdir)})
 
 
 def _factor(mgr: JobManager, job: Job) -> None:
@@ -344,10 +345,10 @@ def _paper(mgr: JobManager, job: Job) -> None:
     job.note(f"模拟盘结束：处理 {runner.bars} 根K线", 1.0)
 
 
-def _rel_report(out: Path) -> str:
+def _rel_report(out: Path, workdir: Path) -> str:
     out = Path(out).resolve()
     try:
-        return "/files/" + out.relative_to(Path.cwd().resolve()).as_posix() + "/report.html"
+        return "/files/" + out.relative_to(Path(workdir).resolve()).as_posix() + "/report.html"
     except ValueError:
         return ""
 
